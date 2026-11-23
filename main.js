@@ -47,9 +47,7 @@ const pickColour = (entry, colors, scaleEnd) => {
 function renderRadialYear(container, data) {
   const year = Number(data.year) || new Date().getFullYear();
   const colors = { ...DEFAULT_COLORS, ...(data.colors ?? {}) };
-  const daysInYear = dayOfYear(year, 12, 1);
-  const step = (Math.PI * 2) / daysInYear;
-  const start = -Math.PI / 2;
+  const yearStart = -Math.PI / 2;
 
   const byDate = new Map();
   for (const entry of data.entries ?? []) {
@@ -59,60 +57,97 @@ function renderRadialYear(container, data) {
   container.empty ? container.empty() : (container.innerHTML = "");
   const wrapper = document.createElement("div");
   wrapper.className = "radial-year";
-  const svg = el("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img", "aria-label": `${year} radial calendar` });
-
-  let logged = 0;
-  for (let i = 0; i < daysInYear; i++) {
-    const date = new Date(Date.UTC(year, 0, 1 + i));
-    const iso = date.toISOString().slice(0, 10);
-    const entry = byDate.get(iso);
-    const a0 = start + i * step + GAP;
-    const a1 = start + (i + 1) * step - GAP;
-
-    const path = el("path", { d: slicePath(a0, a1), class: entry ? "ry-slice" : "ry-empty" });
-    if (entry) {
-      logged++;
-      path.setAttribute("fill", pickColour(entry, colors, data.intensityScaleEnd));
-    }
-    const title = el("title");
-    title.textContent = entry && entry.content !== undefined ? `${iso}: ${entry.content}` : iso;
-    path.appendChild(title);
-    svg.appendChild(path);
-  }
-
-  for (let m = 0; m < 12; m++) {
-    const first = dayOfYear(year, m, 1);
-    const next = dayOfYear(year, m + 1, 1);
-    const [tx0, ty0] = point(R_OUTER + 2, start + first * step);
-    const [tx1, ty1] = point(R_OUTER + 9, start + first * step);
-    svg.appendChild(el("line", { x1: tx0, y1: ty0, x2: tx1, y2: ty1, class: "ry-tick" }));
-
-    const [lx, ly] = point(R_LABEL + 6, start + ((first + next) / 2) * step);
-    const label = el("text", { x: lx, y: ly, class: "ry-month" });
-    label.textContent = MONTHS[m];
-    svg.appendChild(label);
-  }
-
-  if (data.showToday !== false) {
-    const now = new Date();
-    if (now.getFullYear() === year) {
-      const i = dayOfYear(year, now.getMonth(), now.getDate());
-      const [dx, dy] = point(R_INNER - 10, start + (i + 0.5) * step);
-      svg.appendChild(el("circle", { cx: dx, cy: dy, r: 4, class: "ry-today" }));
-    }
-  }
-
-  const yearText = el("text", { x: CENTRE, y: CENTRE - 2, class: "ry-year" });
-  yearText.textContent = String(year);
-  svg.appendChild(yearText);
-  if (data.showSummary !== false) {
-    const sub = el("text", { x: CENTRE, y: CENTRE + 20, class: "ry-sub" });
-    sub.textContent = `${logged} days logged`;
-    svg.appendChild(sub);
-  }
-
-  wrapper.appendChild(svg);
+  wrapper.tabIndex = -1;
   container.appendChild(wrapper);
+
+  let zoomed = null; // month index (0-11) while zoomed, otherwise null
+
+  const setZoom = (month) => {
+    zoomed = month;
+    draw();
+    wrapper.focus({ preventScroll: true });
+  };
+  wrapper.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && zoomed !== null) setZoom(null);
+  });
+
+  function draw() {
+    // The days drawn: the whole year, or just the zoomed month spread round the full circle.
+    const first = zoomed === null ? 0 : dayOfYear(year, zoomed, 1);
+    const count = (zoomed === null ? dayOfYear(year, 12, 1) : dayOfYear(year, zoomed + 1, 1)) - first;
+    const step = (Math.PI * 2) / count;
+
+    wrapper.replaceChildren();
+    const label = zoomed === null ? `${year} radial calendar` : `${MONTHS[zoomed]} ${year} radial calendar`;
+    const svg = el("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img", "aria-label": label });
+
+    let logged = 0;
+    for (let i = 0; i < count; i++) {
+      const date = new Date(Date.UTC(year, 0, 1 + first + i));
+      const iso = date.toISOString().slice(0, 10);
+      const entry = byDate.get(iso);
+      const a0 = yearStart + i * step + GAP;
+      const a1 = yearStart + (i + 1) * step - GAP;
+
+      const path = el("path", { d: slicePath(a0, a1), class: entry ? "ry-slice" : "ry-empty" });
+      if (entry) {
+        logged++;
+        path.setAttribute("fill", pickColour(entry, colors, data.intensityScaleEnd));
+      }
+      const title = el("title");
+      title.textContent = entry && entry.content !== undefined ? `${iso}: ${entry.content}` : iso;
+      path.appendChild(title);
+      svg.appendChild(path);
+
+      if (zoomed !== null) {
+        const [nx, ny] = point(R_LABEL, yearStart + (i + 0.5) * step);
+        const num = el("text", { x: nx, y: ny, class: "ry-day" });
+        num.textContent = String(date.getUTCDate());
+        svg.appendChild(num);
+      }
+    }
+
+    if (zoomed === null) {
+      for (let m = 0; m < 12; m++) {
+        const monthFirst = dayOfYear(year, m, 1);
+        const next = dayOfYear(year, m + 1, 1);
+        const [tx0, ty0] = point(R_OUTER + 2, yearStart + monthFirst * step);
+        const [tx1, ty1] = point(R_OUTER + 9, yearStart + monthFirst * step);
+        svg.appendChild(el("line", { x1: tx0, y1: ty0, x2: tx1, y2: ty1, class: "ry-tick" }));
+
+        const [lx, ly] = point(R_LABEL + 6, yearStart + ((monthFirst + next) / 2) * step);
+        const text = el("text", { x: lx, y: ly, class: "ry-month ry-clickable" });
+        text.textContent = MONTHS[m];
+        text.addEventListener("click", () => setZoom(m));
+        svg.appendChild(text);
+      }
+    }
+
+    if (data.showToday !== false) {
+      const now = new Date();
+      if (now.getFullYear() === year) {
+        const i = dayOfYear(year, now.getMonth(), now.getDate()) - first;
+        if (i >= 0 && i < count) {
+          const [dx, dy] = point(R_INNER - 10, yearStart + (i + 0.5) * step);
+          svg.appendChild(el("circle", { cx: dx, cy: dy, r: 4, class: "ry-today" }));
+        }
+      }
+    }
+
+    const heading = el("text", { x: CENTRE, y: CENTRE - 2, class: zoomed === null ? "ry-year" : "ry-year ry-clickable" });
+    heading.textContent = zoomed === null ? String(year) : MONTHS[zoomed];
+    svg.appendChild(heading);
+    if (zoomed !== null) heading.addEventListener("click", () => setZoom(null));
+    if (data.showSummary !== false) {
+      const sub = el("text", { x: CENTRE, y: CENTRE + 20, class: "ry-sub" });
+      sub.textContent = zoomed === null ? `${logged} days logged` : `${logged} of ${count} days logged`;
+      svg.appendChild(sub);
+    }
+
+    wrapper.appendChild(svg);
+  }
+
+  draw();
 }
 
 module.exports = class RadialYearCalendar extends Plugin {

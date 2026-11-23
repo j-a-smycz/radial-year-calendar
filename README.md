@@ -100,6 +100,10 @@ renderRadialYear(this.container, { year, entries });
 
 A fuller example with a green-to-red gradient is in [`examples/drinking-tracker.md`](examples/drinking-tracker.md).
 
+### Zooming into a month
+
+Click a month label to zoom into that month: its days are drawn as larger slices with day numbers. Click the month name in the centre, or press Escape, to return to the full year.
+
 ### Switching from Heatmap Calendar
 
 Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadialYear(this.container, calendarData)`. The `year`, `entries`, `colors` and `intensityScaleEnd` fields behave the same. Heatmap-only options (such as `showCurrentDayBorder`) are ignored. If you used a hand-rolled tooltip, move the text into each entry's `content`.
@@ -115,7 +119,7 @@ Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadial
 Planned, roughly in order:
 
 1. **Hover tooltip.** Replace the native browser tooltip with a styled one that appears instantly and shows the date and value.
-2. **Month zoom.** Click a month label to zoom into that month: only its days, drawn as larger slices with day numbers. Click again (or press Escape) to return to the full year.
+2. ~~**Month zoom.**~~ Done: see [Zooming into a month](#zooming-into-a-month).
 3. **Code block syntax.** A `radial-year` code block with plain YAML that reads from notes' frontmatter, so the plugin works without Dataview. DataviewJS stays supported as an option for people who have it, but is not required.
 4. **Streaks (toggleable).** Highlight runs of consecutive logged days, with the longest and current run shown in the centre.
 5. **Weekday/weekend cues (toggleable).** Faint shading to show weekly patterns.
