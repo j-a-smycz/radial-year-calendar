@@ -1,0 +1,10 @@
+.radial-year { display: flex; justify-content: center; margin: 0.5em 0; }
+.radial-year svg { width: 100%; max-width: 460px; height: auto; }
+.radial-year .ry-empty { fill: var(--background-modifier-border); opacity: 0.55; }
+.radial-year .ry-slice { stroke: none; }
+.radial-year .ry-slice:hover { stroke: var(--text-normal); stroke-width: 1; }
+.radial-year .ry-month { fill: var(--text-muted); font-size: 11px; text-anchor: middle; dominant-baseline: middle; font-family: var(--font-interface); }
+.radial-year .ry-tick { stroke: var(--text-faint); stroke-width: 1; }
+.radial-year .ry-today { fill: var(--text-accent); }
+.radial-year .ry-year { fill: var(--text-normal); font-size: 30px; font-weight: 600; text-anchor: middle; font-family: var(--font-interface); }
+.radial-year .ry-sub { fill: var(--text-muted); font-size: 12px; text-anchor: middle; font-family: var(--font-interface); }
