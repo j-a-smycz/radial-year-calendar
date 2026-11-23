@@ -12,3 +12,4 @@
 .radial-year .ry-clickable { cursor: pointer; }
 .radial-year .ry-month.ry-clickable:hover { fill: var(--text-normal); }
 .radial-year .ry-day { fill: var(--text-muted); font-size: 11px; text-anchor: middle; dominant-baseline: middle; font-family: var(--font-interface); }
+.radial-year .ry-pad { opacity: 0.35; }

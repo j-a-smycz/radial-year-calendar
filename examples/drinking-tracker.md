@@ -41,7 +41,6 @@ for (let page of dv.pages('"Daily Notes"').where(p => p.drinking)) {
 
   const fmtDate = date.format("YYYY-MM-DD");
   const valueText = String(page.drinking ?? "").trim().toLowerCase();
-
   const numericValue = valueText === "no" ? 0 : Number(page.drinking);
   if (Number.isFinite(numericValue)) {
     const clamped = Math.max(0, Math.min(10, Math.round(numericValue)));
