@@ -51,7 +51,7 @@ There are two ways to draw a calendar: the `radial-year` code block (no other pl
 | Hover text | The field's value | Anything you put in `content` |
 | Sharing a note | Self-contained and readable, so easy to copy as a template | Works, but the logic is code that others must understand |
 | Moving from Heatmap Calendar | No | Yes, by changing one function name |
-| Updating | Re-render the note after a daily note changes | Re-runs when Dataview refreshes its views (see its automatic view refreshing setting) |
+| Updating | Redraws shortly after a note in its `source` folder changes | Re-runs when Dataview refreshes its views (see its automatic view refreshing setting) |
 
 In short: use the code block if you track simple habits in daily notes and want something short that anyone can read and edit. Use DataviewJS if you need data the block can't read, or colours it can't express, such as a fixed colour for one special value. A single note can use both.
 
@@ -124,7 +124,7 @@ colours:
   - red
 ```
 
-Known limits: the block has fewer colour controls than DataviewJS (see the table above). There is no per-value colour map, only gradients and statuses, and the chart does not refresh while the note is open if a daily note changes; re-open or re-render the note. An example is in [`examples/code-block.md`](examples/code-block.md).
+Known limits: the block has fewer colour controls than DataviewJS (see the table above). There is no per-value colour map, only gradients and statuses. The chart redraws about half a second after a note in its `source` folder changes, and keeps the month you have zoomed into. An example is in [`examples/code-block.md`](examples/code-block.md).
 
 ### Using DataviewJS
 
@@ -274,7 +274,7 @@ Planned, roughly in order:
 
 1. **Hover tooltip.** Replace the native browser tooltip with a styled one that appears instantly and shows the date and value.
 2. ~~**Month zoom.**~~ Done: see [Zooming into a month](#zooming-into-a-month).
-3. ~~**Code block syntax.**~~ Mostly done: see [The `radial-year` code block](#the-radial-year-code-block). Still to come: shared habit definitions, so a habit is defined once and reused.
+3. ~~**Code block syntax.**~~ Mostly done: see [The `radial-year` code block](#the-radial-year-code-block). Planned for after the first release: shared habit definitions, so a habit is defined once and reused.
 4. **Streaks (toggleable).** Highlight runs of consecutive logged days, with the longest and current run shown in the centre.
 5. **Weekday/weekend cues (toggleable).** Faint shading to show weekly patterns.
 6. **Goal arcs (user-configured).** Users define their own target (for example "5 days a week") in settings or in the block, and periods that miss it are marked.

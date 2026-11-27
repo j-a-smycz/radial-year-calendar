@@ -1,4 +1,4 @@
-const { Plugin, PluginSettingTab, Setting, parseYaml } = require("obsidian");
+const { Plugin, PluginSettingTab, Setting, MarkdownRenderChild, debounce, parseYaml } = require("obsidian");
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -88,6 +88,9 @@ const pickColour = (entry, colors, scaleEnd) => {
   return ramp[Math.max(0, Math.min(ramp.length - 1, index))];
 };
 
+// The zoomed month of each container, so redrawing a calendar in place doesn't reset it.
+const zoomMemory = new WeakMap();
+
 /**
  * renderRadialYear(container, data)
  * data: { year, entries: [{ date: "YYYY-MM-DD", color?, intensity?, value?, content? }],
@@ -131,10 +134,11 @@ function renderRadialYear(container, data) {
   wrapper.tabIndex = -1;
   container.appendChild(wrapper);
 
-  let zoomed = null; // month index (0-11) while zoomed, otherwise null
+  let zoomed = zoomMemory.get(container) ?? null; // month index (0-11) while zoomed, otherwise null
 
   const setZoom = (month) => {
     zoomed = month;
+    zoomMemory.set(container, month);
     draw();
     wrapper.focus({ preventScroll: true });
   };
@@ -357,9 +361,11 @@ async function inlineFields(app, file) {
  * Turns the parsed YAML of a `radial-year` block into the data renderRadialYear expects, reading each daily
  * note's frontmatter. See docs/code-block-design.md for the full design.
  */
+const sourceFolder = (config) => String(config.source ?? "").replace(/^\/+|\/+$/g, "");
+
 async function blockToData(app, config) {
   const year = Number(config.year) || new Date().getFullYear();
-  const folder = String(config.source ?? "").replace(/^\/+|\/+$/g, "");
+  const folder = sourceFolder(config);
   const dateField = String(config.date ?? "filename");
   const candidates = [];
   for (const file of app.vault.getMarkdownFiles()) {
@@ -582,14 +588,45 @@ module.exports = class RadialYearCalendar extends Plugin {
     settings = this.settings;
     this.addSettingTab(new RadialYearSettingTab(this.app, this));
     window.renderRadialYear = renderRadialYear;
-    this.registerMarkdownCodeBlockProcessor("radial-year", async (source, el) => {
-      try {
-        const config = parseYaml(source) ?? {};
-        if (!Array.isArray(config.rings) || !config.rings.length) throw new Error("add at least one entry under `rings:`");
-        renderRadialYear(el, await blockToData(this.app, config));
-      } catch (error) {
+    this.registerMarkdownCodeBlockProcessor("radial-year", async (source, el, ctx) => {
+      const showError = (error) => {
+        el.empty();
         el.createEl("pre", { text: `radial-year: ${error.message}` });
+      };
+      let config;
+      try {
+        config = parseYaml(source) ?? {};
+        if (!Array.isArray(config.rings) || !config.rings.length) throw new Error("add at least one entry under `rings:`");
+      } catch (error) {
+        return showError(error);
       }
+
+      let latest = 0; // only the newest draw is shown, in case an older one finishes late
+      let alive = true;
+      const draw = async () => {
+        const run = ++latest;
+        try {
+          const data = await blockToData(this.app, config);
+          if (run === latest && alive) renderRadialYear(el, data);
+        } catch (error) {
+          if (run === latest && alive) showError(error);
+        }
+      };
+      await draw();
+
+      // Redraw when a note in the source folder changes, once typing has paused. The child removes the listeners
+      // when Obsidian unloads the block.
+      const folder = sourceFolder(config);
+      const inSource = (path) => path.endsWith(".md") && (!folder || path.startsWith(folder + "/"));
+      const refresh = debounce(draw, 500, true);
+      const child = new MarkdownRenderChild(el);
+      child.onunload = () => {
+        alive = false;
+      };
+      child.registerEvent(this.app.metadataCache.on("changed", (file) => inSource(file.path) && refresh()));
+      child.registerEvent(this.app.vault.on("delete", (file) => inSource(file.path) && refresh()));
+      child.registerEvent(this.app.vault.on("rename", (file, oldPath) => (inSource(file.path) || inSource(oldPath)) && refresh()));
+      ctx.addChild(child);
     });
   }
   async updateSetting(key, value) {
