@@ -12,7 +12,7 @@ It takes the same data shape as [Heatmap Calendar](https://github.com/Richardsl/
 - Each month has a tick mark and a label.
 - Days with no entry are drawn as faint grey slices.
 - A dot marks today (current year only).
-- The centre shows the year and the number of days logged.
+- The centre shows the year and a count for each ring, such as the number of days logged.
 - Hovering a slice shows its date and value (browser tooltip).
 - Click a month label to zoom into that month, optionally with some of the neighbouring days dimmed either side.
 - Several habits can be drawn at once as concentric rings, each read as yes/blank, numbers or ready-made colours.
@@ -21,7 +21,8 @@ It takes the same data shape as [Heatmap Calendar](https://github.com/Richardsl/
 ## Requirements
 
 - Obsidian 0.12.0 or later.
-- The [Dataview](https://github.com/blacksmithgu/obsidian-dataview) plugin, with **Enable JavaScript Queries** turned on (Dataview settings). The plugin is currently called from DataviewJS blocks.
+- Nothing else for the [`radial-year` code block](#the-radial-year-code-block), which reads your notes directly.
+- Optional: the [Dataview](https://github.com/blacksmithgu/obsidian-dataview) plugin, with **Enable JavaScript Queries** turned on, if you would rather call the plugin from a DataviewJS block (see [Using DataviewJS](#using-dataviewjs)).
 
 ## Installation (manual)
 
@@ -35,7 +36,84 @@ Once releases exist you will also be able to install it with [BRAT](https://gith
 
 ## Usage
 
-Enabling the plugin adds one function, `renderRadialYear(container, data)`. Call it from a `dataviewjs` block, passing `this.container`:
+There are two ways to draw a calendar: the `radial-year` code block (no other plugins needed), or the `renderRadialYear` function from DataviewJS.
+
+### The `radial-year` code block
+
+Put a `radial-year` block in any note. It reads a field from each daily note, as frontmatter (`drinking: 8`) or as an inline field (`Drinking:: 8`, or `[drinking:: 8]` inside a sentence), and draws one ring per habit. The block is the only place a chart is configured, so a note stays self-contained when you copy or share it.
+
+````markdown
+```radial-year
+year: 2026
+source: Daily Notes
+date: filename
+rings:
+  - name: Drinking
+    field: drinking
+    type: number
+    max: 10
+    words: { no: 0 }
+    colours: green-orange-red
+    label: dry days
+    count: zero
+  - name: Physical
+    field: physical
+    type: boolean
+    yes: [yes, done]
+    colours: "#4c9be8"
+    statuses: { sick: amber, recovery: grey }
+    label: active days
+    count: yes
+```
+````
+
+Block options:
+
+| Option | Meaning |
+| --- | --- |
+| `year` | The year to draw. Defaults to the current year. |
+| `source` | The folder holding the daily notes. Leave out to search the whole vault. |
+| `date` | `filename` (the default: the note's name starts with `YYYY-MM-DD`) or the name of a frontmatter field holding the date. |
+| `showToday`, `showSummary`, `zoomPadding`, `zoomGap`, `noLook` | The same as the [settings](#settings), for this block only. |
+| `rings` | The list of habits, first on the outside. Required. |
+
+Ring options:
+
+| Option | Meaning |
+| --- | --- |
+| `name` | Shown in the hover tooltip and, when there is no `label`, in the centre. |
+| `field` | The field to read, matched without regard to case. Defaults to `name`. |
+| `type` | `boolean` (the default) or `number`. |
+| `yes`, `no` | Words that count as yes or no. Defaults: yes is `yes, true, y, 1, x`; no is `no, false, n, 0`. Boolean rings only. |
+| `words` | Maps text to numbers on a number ring, for example `{ no: 0 }`. |
+| `max` | The value at the end of the palette on a number ring. Defaults to the largest value found. |
+| `colours` | A colour (`"#4c9be8"`, a name or `hsl(...)`), a list of colours, or a palette such as `green-orange-red`. See below. |
+| `noLook` | How a day recorded as "no" looks on a boolean ring: `blank` (the default), `darker`, `desaturated` or `both`. Overrides the setting of the same name. |
+| `noColour` | A colour for a recorded "no", used whatever `noLook` says. |
+| `statuses` | Words that get their own colour, for example `{ sick: amber }`. |
+| `label`, `count` | The centre text: `count` is `yes`, `no` (or `zero`), or `recorded` (or `any`, meaning every recorded day, statuses included), and `label` is the words after the number, such as "dry days". A `label` alone counts recorded days. |
+| `showUnrecorded` | Add "· N unrecorded" (past days with nothing recorded) to the ring's centre line. |
+
+Without `count`, the centre shows the days that count towards the habit: a recorded "no", or 0 on a number ring, is not counted. Use `count: recorded` to include them.
+
+**Three states.** A day with no value is unrecorded and drawn as a faint grey slice. By default a day recorded as "no" on a boolean ring is also left blank, so a "no" and a missed day look the same and the gaps are easy to see. Set `noLook` (or the plugin setting "Days recorded as no") to `darker`, `desaturated` or `both` if you want "no" and "forgot to log" to look different. On a number ring, 0 is a recorded value drawn at the start of the palette.
+
+**Colours.** Colour names are `green`, `orange`, `red`, `amber`, `yellow`, `blue`, `teal`, `purple` and `grey`. For a number ring, two or more colours make a gradient across 0 to `max`, mixed in HSL so the in-between colours stay bright. They are spaced evenly unless you give positions:
+
+```yaml
+colours:
+  - green
+  - { colour: orange, at: 3 }
+  - red
+```
+
+`noLook` is a `radial-year` feature only. The DataviewJS route always leaves "no" days empty on boolean rings, though a 0 on a number ring is drawn at the start of the ramp and is not counted as a day.
+
+Known limits: the block has fewer colour controls than the DataviewJS route, which lets you write any colour code you like. There is no per-value colour map (only gradients and statuses), and the chart does not refresh while the note is open if a daily note changes; re-open or re-render the note. An example is in [`examples/code-block.md`](examples/code-block.md).
+
+### Using DataviewJS
+
+Enabling the plugin also adds one function, `renderRadialYear(container, data)`. Call it from a `dataviewjs` block, passing `this.container`:
 
 ````markdown
 ```dataviewjs
@@ -154,6 +232,7 @@ Settings → Radial Year Calendar holds defaults for every calendar. An option g
 | Zoom gap | 3 | Same as `zoomGap`. |
 | Show today | on | Same as `showToday`. |
 | Show summary | on | Same as `showSummary`. |
+| Days recorded as "no" | Leave blank | Same as `noLook`: leave blank, darker, desaturated or both. |
 
 Below these is a **Planned features** section: styled tooltip, click a day to open its note, highlight streaks, shade weekends, colour ramp, ring thickness, start position, layout, goal arcs (and days per week). These are saved but do nothing yet; they are there so your choices are ready when each roadmap feature arrives.
 
@@ -168,6 +247,8 @@ Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadial
 - **Every slice is grey:** the dates don't fall in `year`, or the `entries` array is empty.
 - **A `"boolean"` ring is empty:** its entries need a `value` of `yes`, `true`, `y`, `1` or `x`. Blank, `no`, `false` and `0` are deliberately left empty. Check the field name matches your note (Dataview lower-cases inline field names, so `Physical::` is `page.physical`).
 - **A `"number"` ring is all one colour:** set `intensityScaleEnd` to the largest value you expect, so the values spread along the ramp.
+- **A `radial-year` block shows an error:** the message names the problem, usually a YAML indent or a missing `rings:` list.
+- **A `radial-year` ring is empty:** check `source` is the right folder, the note names start with `YYYY-MM-DD` (or `date` names a real frontmatter field), and `field` matches the field name.
 - **A setting seems to have no effect:** an option in the calendar's own data overrides the setting, and open notes only pick up changes when they are next rendered.
 
 ## Roadmap
@@ -176,7 +257,7 @@ Planned, roughly in order:
 
 1. **Hover tooltip.** Replace the native browser tooltip with a styled one that appears instantly and shows the date and value.
 2. ~~**Month zoom.**~~ Done: see [Zooming into a month](#zooming-into-a-month).
-3. **Code block syntax.** A `radial-year` code block with plain YAML that reads from notes' frontmatter, so the plugin works without Dataview. DataviewJS stays supported as an option for people who have it, but is not required.
+3. ~~**Code block syntax.**~~ Mostly done: see [The `radial-year` code block](#the-radial-year-code-block). Still to come: shared habit definitions, so a habit is defined once and reused.
 4. **Streaks (toggleable).** Highlight runs of consecutive logged days, with the longest and current run shown in the centre.
 5. **Weekday/weekend cues (toggleable).** Faint shading to show weekly patterns.
 6. **Goal arcs (user-configured).** Users define their own target (for example "5 days a week") in settings or in the block, and periods that miss it are marked.

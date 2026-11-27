@@ -1,4 +1,4 @@
-const { Plugin, PluginSettingTab, Setting } = require("obsidian");
+const { Plugin, PluginSettingTab, Setting, parseYaml } = require("obsidian");
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -9,6 +9,7 @@ const DEFAULT_SETTINGS = {
   zoomGap: 3,
   showToday: true,
   showSummary: true,
+  noLook: "blank",
   // Planned features: these are stored but not used yet.
   colours: [...DEFAULT_COLORS.default],
   ringThickness: 80,
@@ -66,10 +67,12 @@ const resolveEntry = (entry, type) => {
   }
   if (type === "number") {
     const intensity = Number(entry.value ?? entry.intensity);
-    return Number.isFinite(intensity) ? { ...entry, intensity } : null;
+    return Number.isFinite(intensity) ? { ...entry, intensity, kind: entry.kind ?? (intensity === 0 ? "no" : undefined) } : null;
   }
   return entry;
 };
+
+const DEFAULT_LABELS = { yes: "yes days", no: "no days", recorded: "days logged" };
 
 const dayOfYear = (year, month, day) => Math.round((Date.UTC(year, month, day) - Date.UTC(year, 0, 1)) / 86400000);
 
@@ -86,7 +89,9 @@ const pickColour = (entry, colors, scaleEnd) => {
  * renderRadialYear(container, data)
  * data: { year, entries: [{ date: "YYYY-MM-DD", color?, intensity?, value?, content? }],
  *         colors?: { name: [css colours] }, intensityScaleEnd?, showToday?, showSummary?, zoomPadding?, zoomGap?,
- *         rings?: [{ name?, type?: "colour" | "boolean" | "number", entries, colors?, intensityScaleEnd? }] }
+ *         rings?: [{ name?, type?: "colour" | "boolean" | "number", entries, colors?, intensityScaleEnd?,
+ *                    count?: "yes" | "no" | "recorded", label?, showUnrecorded? }] }
+ * An entry may carry kind: "yes" | "no" | "status", which `count` uses (no kind counts as "yes").
  * The single-ring shape is the same as Heatmap Calendar's renderHeatmapCalendar. With `rings`, each ring is drawn
  * as a concentric ring, the first on the outside, and the top-level entries are ignored.
  */
@@ -108,6 +113,9 @@ function renderRadialYear(container, data) {
       byDate,
       colors: { ...DEFAULT_COLORS, ...(data.colors ?? {}), ...(ring === data ? {} : ring.colors ?? {}) },
       scaleEnd: ring.intensityScaleEnd ?? data.intensityScaleEnd,
+      count: ring.count,
+      label: ring.label,
+      showUnrecorded: ring.showUnrecorded,
     };
   });
   // The rings share the band between R_INNER and R_OUTER, with a small gap between them.
@@ -155,7 +163,9 @@ function renderRadialYear(container, data) {
     const label = zoomed === null ? `${year} radial calendar` : `${MONTHS[zoomed]} ${year} radial calendar`;
     const svg = el("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img", "aria-label": label });
 
-    const logged = rings.map(() => 0);
+    // Per ring: days by kind of entry (active is every recorded day except "no" and 0), and past days with nothing recorded.
+    const tally = rings.map(() => ({ yes: 0, no: 0, active: 0, recorded: 0, unrecorded: 0 }));
+    const today = new Date().toLocaleDateString("en-CA");
     for (let i = 0; i < count; i++) {
       const date = new Date(Date.UTC(year, 0, 1 + first + i));
       const iso = date.toISOString().slice(0, 10);
@@ -168,10 +178,20 @@ function renderRadialYear(container, data) {
         const rOuter = R_OUTER - r * (thickness + RING_GAP);
         const path = el("path", {
           d: slicePath(a0, a1, rOuter, rOuter - thickness),
-          class: (entry ? "ry-slice" : "ry-empty") + (outside ? " ry-pad" : ""),
+          class: (entry && !entry.blank ? "ry-slice" : "ry-empty") + (outside ? " ry-pad" : ""),
         });
-        if (entry) {
-          if (!outside) logged[r]++;
+        if (!outside) {
+          const t = tally[r];
+          if (entry) {
+            t.recorded++;
+            if (entry.kind === "no") t.no++;
+            else {
+              t.active++;
+              if (entry.kind === undefined || entry.kind === "yes") t.yes++;
+            }
+          } else if (iso <= today) t.unrecorded++;
+        }
+        if (entry && !entry.blank) {
           path.setAttribute("fill", pickColour(entry, ring.colors, ring.scaleEnd));
         }
         const title = el("title");
@@ -221,11 +241,17 @@ function renderRadialYear(container, data) {
     svg.appendChild(heading);
     if (zoomed !== null) heading.addEventListener("click", () => setZoom(null));
     if ((data.showSummary ?? settings.showSummary) !== false) {
-      // One line per ring: "N days logged", prefixed with the ring's name when there are several.
+      // One line per ring. With a `count`: "N label". Otherwise "N days logged", prefixed with the ring's name when there are several.
       rings.forEach((ring, r) => {
         const sub = el("text", { x: CENTRE, y: CENTRE + 20 + r * 16, class: "ry-sub" });
-        const total = zoomed === null ? `${logged[r]} days` : `${logged[r]} of ${monthDays} days`;
-        sub.textContent = rings.length > 1 && ring.name ? `${ring.name}: ${total}` : `${total} logged`;
+        const t = tally[r];
+        if (ring.count) {
+          sub.textContent = `${t[ring.count]} ${ring.label ?? DEFAULT_LABELS[ring.count]}`;
+        } else {
+          const total = zoomed === null ? `${t.active} days` : `${t.active} of ${monthDays} days`;
+          sub.textContent = rings.length > 1 && ring.name ? `${ring.name}: ${total}` : `${total} logged`;
+        }
+        if (ring.showUnrecorded) sub.textContent += ` · ${t.unrecorded} unrecorded`;
         svg.appendChild(sub);
       });
     }
@@ -234,6 +260,179 @@ function renderRadialYear(container, data) {
   }
 
   draw();
+}
+
+// Named colours as [hue, saturation %, lightness %]. Gradients are mixed in HSL so green-orange-red stays bright.
+const COLOUR_NAMES = {
+  green: [102, 36, 48], orange: [30, 85, 72], red: [0, 66, 64], amber: [40, 85, 55], yellow: [50, 85, 62],
+  blue: [212, 76, 60], teal: [175, 45, 45], purple: [270, 45, 60], grey: [210, 5, 62], gray: [210, 5, 62],
+};
+
+/** Reads a colour name, #hex or hsl() into [h, s, l], or null if it isn't one of those. */
+const parseColour = (value) => {
+  const text = String(value).trim().toLowerCase();
+  if (COLOUR_NAMES[text]) return COLOUR_NAMES[text];
+  const hsl = text.match(/^hsla?\(\s*([\d.]+)[\s,]+([\d.]+)%[\s,]+([\d.]+)%/);
+  if (hsl) return [Number(hsl[1]), Number(hsl[2]), Number(hsl[3])];
+  const hex = text.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+  if (!hex) return null;
+  const digits = hex[1].length === 3 ? [...hex[1]].map((d) => d + d).join("") : hex[1];
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(digits.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l * 100];
+  const d = max - min;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = max === r ? ((g - b) / d + (g < b ? 6 : 0)) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s * 100, l * 100];
+};
+const hslCss = ([h, s, l]) => `hsl(${Math.round(h)}, ${Math.round(s)}%, ${Math.round(l)}%)`;
+const colourOf = (value) => {
+  const hsl = parseColour(value);
+  return COLOUR_NAMES[String(value).trim().toLowerCase()] && hsl ? hslCss(hsl) : String(value);
+};
+const mixColour = (from, to, t) => {
+  const turn = ((((to[0] - from[0]) % 360) + 540) % 360) - 180; // shortest way round the colour wheel
+  return [(from[0] + turn * t + 360) % 360, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t];
+};
+
+/**
+ * Turns a ring's `colours` into gradient stops [{ at, hsl }] spread over 0..max, or null if any colour can't be read
+ * (the ring then falls back to stepping through the raw CSS colours). It can be a list, each item a colour or
+ * { colour, at }, or a string such as "green-orange-red" or "#4c9be8".
+ */
+const gradientStops = (spec, max) => {
+  const parts = Array.isArray(spec) ? spec : typeof spec === "string" && !parseColour(spec) ? spec.split("-") : [spec];
+  const stops = parts.map((part, i) => {
+    const given = typeof part === "object" && part !== null;
+    const hsl = parseColour(given ? part.colour : part);
+    const at = given && part.at !== undefined ? Number(part.at) : (i / Math.max(1, parts.length - 1)) * max;
+    return hsl && Number.isFinite(at) ? { at, hsl } : null;
+  });
+  return stops.every(Boolean) ? stops : null;
+};
+const colourAt = (stops, value) => {
+  if (value <= stops[0].at) return stops[0].hsl;
+  for (let i = 1; i < stops.length; i++) {
+    if (value <= stops[i].at) {
+      const span = stops[i].at - stops[i - 1].at;
+      return mixColour(stops[i - 1].hsl, stops[i].hsl, span ? (value - stops[i - 1].at) / span : 1);
+    }
+  }
+  return stops[stops.length - 1].hsl;
+};
+
+const wordList = (value, fallback) => new Set((Array.isArray(value) ? value : value === undefined ? fallback : [value]).map((w) => String(w).trim().toLowerCase()));
+const DEFAULT_YES = ["yes", "true", "y", "1", "x"];
+const NO_LOOKS = ["blank", "darker", "desaturated", "both"];
+const DEFAULT_NO = ["no", "false", "n", "0"];
+const COUNT_ALIASES = { yes: "yes", no: "no", zero: "no", recorded: "recorded", any: "recorded" };
+
+// Inline fields per note, keyed by path and reused until the note's modified time changes.
+const inlineCache = new Map();
+const LINE_FIELD = /^[ \t]*(?:[-*][ \t]+)?([^\s:[\]()][^:\n[\]()]*?)::[ \t]*(.*)$/gm;
+const BRACKET_FIELD = /[[(]([^:\n[\]()]+?)::[ \t]*([^\])\n]*)[\])]/g;
+
+/** Reads Dataview-style `Key:: value` fields (own line, `[key:: value]` or `(key:: value)`) from a note's text. */
+async function inlineFields(app, file) {
+  const cached = inlineCache.get(file.path);
+  if (cached && cached.mtime === file.stat.mtime) return cached.fields;
+  const text = (await app.vault.cachedRead(file)).replace(/^---\r?\n[\s\S]*?\r?\n---/, "").replace(/```[\s\S]*?```/g, "");
+  const fields = {};
+  for (const pattern of [LINE_FIELD, BRACKET_FIELD]) {
+    for (const match of text.matchAll(pattern)) {
+      const name = match[1].trim().toLowerCase();
+      if (name && !(name in fields)) fields[name] = match[2].trim();
+    }
+  }
+  inlineCache.set(file.path, { mtime: file.stat.mtime, fields });
+  return fields;
+}
+
+/**
+ * Turns the parsed YAML of a `radial-year` block into the data renderRadialYear expects, reading each daily
+ * note's frontmatter. See docs/code-block-design.md for the full design.
+ */
+async function blockToData(app, config) {
+  const year = Number(config.year) || new Date().getFullYear();
+  const folder = String(config.source ?? "").replace(/^\/+|\/+$/g, "");
+  const dateField = String(config.date ?? "filename");
+  const candidates = [];
+  for (const file of app.vault.getMarkdownFiles()) {
+    if (folder && !file.path.startsWith(folder + "/")) continue;
+    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+    const raw = dateField.toLowerCase() === "filename" ? file.basename : frontmatter[dateField];
+    const date = String(raw ?? "").match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+    if (date && Number(date.slice(0, 4)) === year) candidates.push({ file, date, frontmatter });
+  }
+  // Fields by lower-cased name. Inline fields are read from the note text; frontmatter wins if both exist.
+  const notes = await Promise.all(
+    candidates.map(async ({ file, date, frontmatter }) => {
+      const fields = { ...(await inlineFields(app, file)) };
+      for (const [name, value] of Object.entries(frontmatter)) fields[name.toLowerCase()] = value;
+      return { date, fields };
+    })
+  );
+
+  const rings = (config.rings ?? []).map((def) => {
+    const type = def.type === "number" ? "number" : "boolean";
+    const key = String(def.field ?? def.name ?? "").toLowerCase();
+    const yes = wordList(def.yes, DEFAULT_YES);
+    const no = wordList(def.no, DEFAULT_NO);
+    const words = Object.fromEntries(Object.entries(def.words ?? {}).map(([word, value]) => [word.toLowerCase(), value]));
+    const statuses = new Set(Object.keys(def.statuses ?? {}).map((name) => name.toLowerCase()));
+    const count = def.count !== undefined ? COUNT_ALIASES[String(def.count).toLowerCase()] : def.label !== undefined ? "recorded" : undefined;
+    if (def.count !== undefined && !count) throw new Error(`ring "${def.name ?? def.field}": count must be yes, no, zero, recorded or any`);
+
+    // What each day holds: a status, a yes, a recorded no, or (for numbers) a value. Blank or unreadable stays unrecorded.
+    const found = [];
+    for (const { date, fields } of notes) {
+      const value = fields[key];
+      if (value === undefined || value === null || value === "") continue;
+      const content = String(value).trim();
+      const word = content.toLowerCase();
+      if (statuses.has(word)) found.push({ date, kind: "status", word, content });
+      else if (type === "number") {
+        const number = Number(words[word] ?? value);
+        if (Number.isFinite(number)) found.push({ date, kind: number === 0 ? "no" : "yes", number, content });
+      } else if (yes.has(word)) found.push({ date, kind: "yes", content });
+      else if (no.has(word)) found.push({ date, kind: "no", content });
+    }
+
+    const max = Number(def.max) || Math.max(1, ...found.map((f) => f.number ?? 0));
+    const spec = def.colours ?? DEFAULT_COLORS.default;
+    const stops = gradientStops(spec, type === "number" ? max : 1);
+    const colors = {};
+    for (const [name, colour] of Object.entries(def.statuses ?? {})) colors[`status:${name.toLowerCase()}`] = [colourOf(colour)];
+    // The "yes" colour is the end of the palette. A recorded "no" is left blank (like a missed day) unless noLook asks for
+    // a darker and/or desaturated version of it, or noColour gives a colour outright.
+    const yesHsl = stops ? stops[stops.length - 1].hsl : null;
+    const look = String(def.noLook ?? settings.noLook);
+    if (!NO_LOOKS.includes(look)) throw new Error(`ring "${def.name ?? def.field}": noLook must be ${NO_LOOKS.join(", ")}`);
+    const blankNo = look === "blank" && def.noColour === undefined;
+    const dim = { darker: [1, 0.5], desaturated: [0.35, 1], both: [0.35, 0.5] }[look] ?? [1, 1];
+    const noColour = def.noColour !== undefined ? colourOf(def.noColour) : yesHsl ? hslCss([yesHsl[0], yesHsl[1] * dim[0], yesHsl[2] * dim[1]]) : "#555";
+    colors.no = [noColour];
+    if (stops) colors.default = [hslCss(yesHsl)];
+    else colors.default = [].concat(spec).map(colourOf);
+
+    const entries = found.map((f) => {
+      if (f.kind === "status") return { date: f.date, color: `status:${f.word}`, content: f.content, kind: "status" };
+      if (type === "number") {
+        if (!stops) return { date: f.date, value: f.number, content: f.content, kind: f.kind };
+        const clamped = Math.max(0, Math.min(max, f.number));
+        colors[`value:${clamped}`] = [hslCss(colourAt(stops, clamped))];
+        return { date: f.date, color: `value:${clamped}`, value: f.number, content: f.content, kind: f.kind };
+      }
+      return f.kind === "yes" ? { date: f.date, value: true, content: f.content, kind: "yes" } : { date: f.date, color: "no", blank: blankNo, content: f.content, kind: "no" };
+    });
+    return {
+      name: def.name, type, entries, colors, intensityScaleEnd: max, count, label: def.label,
+      showUnrecorded: def.showUnrecorded === true,
+    };
+  });
+  return { year, rings, showToday: config.showToday, showSummary: config.showSummary, zoomPadding: config.zoomPadding, zoomGap: config.zoomGap };
 }
 
 class RadialYearSettingTab extends PluginSettingTab {
@@ -277,6 +476,16 @@ class RadialYearSettingTab extends PluginSettingTab {
       .setDesc("Mark today with a dot inside the ring.")
       .addToggle((toggle) =>
         toggle.setValue(this.plugin.settings.showToday).onChange((value) => this.plugin.updateSetting("showToday", value))
+      );
+
+    new Setting(containerEl)
+      .setName("Days recorded as \"no\"")
+      .setDesc("How a day recorded as no looks on a yes/no ring in a radial-year block. Blank treats it like a missed day, which makes gaps easiest to see.")
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOptions({ blank: "Leave blank", darker: "Darker", desaturated: "Desaturated", both: "Darker and desaturated" })
+          .setValue(this.plugin.settings.noLook)
+          .onChange((value) => this.plugin.updateSetting("noLook", value))
       );
 
     new Setting(containerEl)
@@ -370,6 +579,15 @@ module.exports = class RadialYearCalendar extends Plugin {
     settings = this.settings;
     this.addSettingTab(new RadialYearSettingTab(this.app, this));
     window.renderRadialYear = renderRadialYear;
+    this.registerMarkdownCodeBlockProcessor("radial-year", async (source, el) => {
+      try {
+        const config = parseYaml(source) ?? {};
+        if (!Array.isArray(config.rings) || !config.rings.length) throw new Error("add at least one entry under `rings:`");
+        renderRadialYear(el, await blockToData(this.app, config));
+      } catch (error) {
+        el.createEl("pre", { text: `radial-year: ${error.message}` });
+      }
+    });
   }
   async updateSetting(key, value) {
     this.settings[key] = value;
