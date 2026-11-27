@@ -42,7 +42,8 @@ for (let page of dv.pages('"Daily Notes"')) {
     const numericValue = valueText === "no" ? 0 : Number(page.drinking);
     if (Number.isFinite(numericValue)) {
       const clamped = Math.max(0, Math.min(10, Math.round(numericValue)));
-      drinkingEntries.push({ date: fmtDate, color: `v${clamped}`, content: String(clamped) });
+      // `value` lets the centre count skip days recorded as 0 (it doesn't change the colour).
+      drinkingEntries.push({ date: fmtDate, color: `v${clamped}`, value: clamped, content: String(clamped) });
     }
   }
 

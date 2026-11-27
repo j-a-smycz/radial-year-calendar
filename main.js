@@ -57,6 +57,7 @@ const FALSE_WORDS = new Set(["", "false", "no", "n", "0"]);
  *   "boolean": `value` is yes/true/1 (drawn) or no/false/0/blank (left empty). An explicit `color` still applies,
  *              so statuses such as "sick" or "recovery" can have their own colour.
  *   "number":  `value` becomes the intensity, scaled by intensityScaleEnd.
+ * In every type a value of 0 counts as a recorded "no": still drawn, but not counted as an active day.
  */
 const resolveEntry = (entry, type) => {
   if (type === "boolean") {
@@ -69,7 +70,9 @@ const resolveEntry = (entry, type) => {
     const intensity = Number(entry.value ?? entry.intensity);
     return Number.isFinite(intensity) ? { ...entry, intensity, kind: entry.kind ?? (intensity === 0 ? "no" : undefined) } : null;
   }
-  return entry;
+  // Ready-made colours: a value (or intensity) of 0 is a recorded "no", so it isn't counted as an active day.
+  const amount = entry.value ?? entry.intensity;
+  return entry.kind === undefined && amount !== undefined && amount !== null && amount !== "" && Number(amount) === 0 ? { ...entry, kind: "no" } : entry;
 };
 
 const DEFAULT_LABELS = { yes: "yes days", no: "no days", recorded: "days logged" };

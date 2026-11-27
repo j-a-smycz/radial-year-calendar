@@ -36,7 +36,24 @@ Once releases exist you will also be able to install it with [BRAT](https://gith
 
 ## Usage
 
-There are two ways to draw a calendar: the `radial-year` code block (no other plugins needed), or the `renderRadialYear` function from DataviewJS.
+There are two ways to draw a calendar: the `radial-year` code block (no other plugins needed), or the `renderRadialYear` function from DataviewJS. Both draw the same chart, with the same zooming, rings, settings and centre counts (`count`, `label` and `showUnrecorded`). They differ in where the data comes from and how much control you have over it.
+
+### Choosing between them
+
+| | `radial-year` code block | DataviewJS |
+| --- | --- | --- |
+| Needs Dataview | No | Yes, with JavaScript queries enabled |
+| You write | A few lines of YAML | JavaScript |
+| Where the data comes from | One field per ring, read from the notes in a folder: frontmatter or inline `Key:: value`, with the date from the filename or a frontmatter field | Anything you can code: any Dataview query, tasks, tags, several folders, computed or combined values |
+| Colours | A colour, a list, or a gradient such as `green-orange-red`, with optional positions (`at`), plus a colour for each status | Any colour for any key you define: your own ramps, a fixed colour for one special value, discrete steps as well as gradients |
+| Reading values | Built in: `yes` and `no` word lists, `words` to turn text into numbers, `max`, `statuses` | You decide in your own code |
+| Days recorded as "no" | Blank, darker, desaturated or both (`noLook`), or your own `noColour` | Always left blank on boolean rings |
+| Hover text | The field's value | Anything you put in `content` |
+| Sharing a note | Self-contained and readable, so easy to copy as a template | Works, but the logic is code that others must understand |
+| Moving from Heatmap Calendar | No | Yes, by changing one function name |
+| Updating | Re-render the note after a daily note changes | Re-runs when Dataview refreshes its views (see its automatic view refreshing setting) |
+
+In short: use the code block if you track simple habits in daily notes and want something short that anyone can read and edit. Use DataviewJS if you need data the block can't read, or colours it can't express, such as a fixed colour for one special value. A single note can use both.
 
 ### The `radial-year` code block
 
@@ -107,11 +124,11 @@ colours:
   - red
 ```
 
-`noLook` is a `radial-year` feature only. The DataviewJS route always leaves "no" days empty on boolean rings, though a 0 on a number ring is drawn at the start of the ramp and is not counted as a day.
-
-Known limits: the block has fewer colour controls than the DataviewJS route, which lets you write any colour code you like. There is no per-value colour map (only gradients and statuses), and the chart does not refresh while the note is open if a daily note changes; re-open or re-render the note. An example is in [`examples/code-block.md`](examples/code-block.md).
+Known limits: the block has fewer colour controls than DataviewJS (see the table above). There is no per-value colour map, only gradients and statuses, and the chart does not refresh while the note is open if a daily note changes; re-open or re-render the note. An example is in [`examples/code-block.md`](examples/code-block.md).
 
 ### Using DataviewJS
+
+In a DataviewJS ring, an entry whose `value` or `intensity` is 0 is not counted in the centre (it is still drawn), so give ready-made colour entries a `value` as well as a `color`, as in the drinking example. `count`, `label` and `showUnrecorded` work on a ring here too.
 
 Enabling the plugin also adds one function, `renderRadialYear(container, data)`. Call it from a `dataviewjs` block, passing `this.container`:
 
