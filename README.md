@@ -18,21 +18,50 @@ It takes the same data shape as [Heatmap Calendar](https://github.com/Richardsl/
 - Several habits can be drawn at once as concentric rings, each read as yes/blank, numbers or ready-made colours.
 - Colours follow Obsidian's theme variables, so it works in light and dark mode.
 
+## Quick start
+
+You need daily notes whose names start with the date, such as `2026-03-01.md`, each with a field for the habit, either as frontmatter (`exercise: yes`) or as a line in the note (`Exercise:: yes`).
+
+1. Install and enable the plugin (see [Installation](#installation)).
+2. Paste this into any note, changing `source` to the folder that holds your daily notes:
+
+````markdown
+```radial-year
+source: Daily Notes
+rings:
+  - name: Exercise
+    field: exercise
+```
+````
+
+3. Switch to reading view or live preview. Each day you wrote `yes` for is coloured in; days with no entry stay faint grey.
+
+From there you can add more rings, numbers, colours and centre counts: see [The `radial-year` code block](#the-radial-year-code-block).
+
 ## Requirements
 
 - Obsidian 0.12.0 or later.
 - Nothing else for the [`radial-year` code block](#the-radial-year-code-block), which reads your notes directly.
 - Optional: the [Dataview](https://github.com/blacksmithgu/obsidian-dataview) plugin, with **Enable JavaScript Queries** turned on, if you would rather call the plugin from a DataviewJS block (see [Using DataviewJS](#using-dataviewjs)).
 
-## Installation (manual)
+## Installation
+
+### With BRAT
+
+[BRAT](https://github.com/TfTHacker/obsidian42-brat) installs plugins straight from GitHub and updates them for you. This works once a release exists.
+
+1. Install and enable **Obsidian42 - BRAT** from Settings → Community plugins.
+2. Run the command **BRAT: Add a beta plugin for testing** (or use BRAT's settings).
+3. Paste `j-a-smycz/radial-year-calendar` and confirm.
+4. Enable **Radial Year Calendar** in Settings → Community plugins.
+
+### Manually
 
 1. In your vault, create the folder `.obsidian/plugins/radial-year-calendar/`.
 2. Copy `main.js`, `manifest.json` and `styles.css` into it.
 3. In Obsidian, go to Settings → Community plugins, reload the plugin list, and enable **Radial Year Calendar**.
 
 `.obsidian` is hidden in Finder. On macOS press `Cmd+Shift+.` to show hidden folders.
-
-Once releases exist you will also be able to install it with [BRAT](https://github.com/TfTHacker/obsidian42-brat) by giving it this repository's URL.
 
 ## Usage
 
@@ -84,32 +113,7 @@ rings:
 ```
 ````
 
-Block options:
-
-| Option | Meaning |
-| --- | --- |
-| `year` | The year to draw. Defaults to the current year. |
-| `source` | The folder holding the daily notes. Leave out to search the whole vault. |
-| `date` | `filename` (the default: the note's name starts with `YYYY-MM-DD`) or the name of a frontmatter field holding the date. |
-| `showToday`, `showSummary`, `zoomPadding`, `zoomGap`, `noLook` | The same as the [settings](#settings), for this block only. |
-| `rings` | The list of habits, first on the outside. Required. |
-
-Ring options:
-
-| Option | Meaning |
-| --- | --- |
-| `name` | Shown in the hover tooltip and, when there is no `label`, in the centre. |
-| `field` | The field to read, matched without regard to case. Defaults to `name`. |
-| `type` | `boolean` (the default) or `number`. |
-| `yes`, `no` | Words that count as yes or no. Defaults: yes is `yes, true, y, 1, x`; no is `no, false, n, 0`. Boolean rings only. |
-| `words` | Maps text to numbers on a number ring, for example `{ no: 0 }`. |
-| `max` | The value at the end of the palette on a number ring. Defaults to the largest value found. |
-| `colours` | A colour (`"#4c9be8"`, a name or `hsl(...)`), a list of colours, or a palette such as `green-orange-red`. See below. |
-| `noLook` | How a day recorded as "no" looks on a boolean ring: `blank` (the default), `darker`, `desaturated` or `both`. Overrides the setting of the same name. |
-| `noColour` | A colour for a recorded "no", used whatever `noLook` says. |
-| `statuses` | Words that get their own colour, for example `{ sick: amber }`. |
-| `label`, `count` | The centre text: `count` is `yes`, `no` (or `zero`), or `recorded` (or `any`, meaning every recorded day, statuses included), and `label` is the words after the number, such as "dry days". A `label` alone counts recorded days. |
-| `showUnrecorded` | Add "· N unrecorded" (past days with nothing recorded) to the ring's centre line. |
+The options for the block and for each ring are listed under [Block options](#block-options) and [Ring options](#ring-options) in the Reference section.
 
 Without `count`, the centre shows the days that count towards the habit: a recorded "no", or 0 on a number ring, is not counted. Use `count: recorded` to include them.
 
@@ -144,7 +148,89 @@ renderRadialYear(this.container, {
 ```
 ````
 
-### Options
+### Example: a habit from daily-note fields
+
+This assumes daily notes named `YYYY-MM-DD-ddd` with an inline field such as `reading:: yes`.
+
+````markdown
+```dataviewjs
+const year = 2026;
+const entries = [];
+
+for (const page of dv.pages('"Daily Notes"').where(p => p.reading)) {
+  const date = moment(page.file.name, "YYYY-MM-DD-ddd");
+  if (date.year() !== year) continue;
+  entries.push({ date: date.format("YYYY-MM-DD"), content: "read" });
+}
+
+renderRadialYear(this.container, { year, entries });
+```
+````
+
+A fuller single-ring example with a green-to-red gradient is in [`examples/drinking-tracker.md`](examples/drinking-tracker.md).
+
+### Zooming into a month
+
+Click a month label to zoom into that month: its days are drawn as larger slices with day numbers. Click the month name in the centre, or press Escape, to return to the full year.
+
+Set `zoomPadding` to also show some of the neighbouring months, dimmed so the month itself stands out but runs of days that cross a month boundary stay visible:
+
+```js
+renderRadialYear(this.container, { year, entries, zoomPadding: 7 });
+```
+
+`zoomPadding` is the number of days to show either side of the month. The default is `0` (the month only). It is capped at the length of the neighbouring month, and never reaches beyond the start or end of `year`. The centre count covers the zoomed month only.
+
+When padding is on, a small gap (`zoomGap`, default 3 segments) is left at the top of the circle where the last padding day meets the first, so a run ending in early September is not mistaken for one continuing from late July. Set `zoomGap` to `0` to remove it.
+
+### Switching from Heatmap Calendar
+
+Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadialYear(this.container, calendarData)`. The `year`, `entries`, `colors` and `intensityScaleEnd` fields behave the same. Heatmap-only options (such as `showCurrentDayBorder`) are ignored. If you used a hand-rolled tooltip, move the text into each entry's `content`.
+
+## Reference
+
+### Block options
+
+| Option | Meaning |
+| --- | --- |
+| `year` | The year to draw. Defaults to the current year. |
+| `source` | The folder holding the daily notes. Leave out to search the whole vault. |
+| `date` | `filename` (the default: the note's name starts with `YYYY-MM-DD`) or the name of a frontmatter field holding the date. |
+| `showToday`, `showSummary`, `zoomPadding`, `zoomGap`, `noLook` | The same as the [settings](#settings), for this block only. |
+| `rings` | The list of habits, first on the outside. Required. |
+
+### Ring options
+
+| Option | Meaning |
+| --- | --- |
+| `name` | Shown in the hover tooltip and, when there is no `label`, in the centre. |
+| `field` | The field to read, matched without regard to case. Defaults to `name`. |
+| `type` | `boolean` (the default) or `number`. |
+| `yes`, `no` | Words that count as yes or no. Defaults: yes is `yes, true, y, 1, x`; no is `no, false, n, 0`. Boolean rings only. |
+| `words` | Maps text to numbers on a number ring, for example `{ no: 0 }`. |
+| `max` | The value at the end of the palette on a number ring. Defaults to the largest value found. |
+| `colours` | A colour (`"#4c9be8"`, a name or `hsl(...)`), a list of colours, or a palette such as `green-orange-red`. See below. |
+| `noLook` | How a day recorded as "no" looks on a boolean ring: `blank` (the default), `darker`, `desaturated` or `both`. Overrides the setting of the same name. |
+| `noColour` | A colour for a recorded "no", used whatever `noLook` says. |
+| `statuses` | Words that get their own colour, for example `{ sick: amber }`. |
+| `label`, `count` | The centre text: `count` is `yes`, `no` (or `zero`), or `recorded` (or `any`, meaning every recorded day, statuses included), and `label` is the words after the number, such as "dry days". A `label` alone counts recorded days. |
+| `showUnrecorded` | Add "· N unrecorded" (past days with nothing recorded) to the ring's centre line. |
+
+### Settings
+
+Settings → Radial Year Calendar holds defaults for every calendar. An option given in a calendar's own data always overrides the matching setting, and changes apply the next time a note is rendered.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| Zoom padding | 0 | Same as `zoomPadding`. |
+| Zoom gap | 3 | Same as `zoomGap`. |
+| Show today | on | Same as `showToday`. |
+| Show summary | on | Same as `showSummary`. |
+| Days recorded as "no" | Leave blank | Same as `noLook`: leave blank, darker, desaturated or both. |
+
+Below these is a **Planned features** section: styled tooltip, click a day to open its note, highlight streaks, shade weekends, colour ramp, ring thickness, start position, layout, goal arcs (and days per week). These are saved but do nothing yet; they are there so your choices are ready when each roadmap feature arrives.
+
+### DataviewJS options
 
 `showToday`, `showSummary`, `zoomPadding` and `zoomGap` can also be set for every calendar in the plugin's settings (Settings → Radial Year Calendar). An option given in a calendar's own data overrides the setting.
 
@@ -182,27 +268,6 @@ intensityScaleEnd: 4,
 entries: [{ date: "2026-05-01", color: "fitness", intensity: 3 }]
 ```
 
-### Example: a habit from daily-note fields
-
-This assumes daily notes named `YYYY-MM-DD-ddd` with an inline field such as `reading:: yes`.
-
-````markdown
-```dataviewjs
-const year = 2026;
-const entries = [];
-
-for (const page of dv.pages('"Daily Notes"').where(p => p.reading)) {
-  const date = moment(page.file.name, "YYYY-MM-DD-ddd");
-  if (date.year() !== year) continue;
-  entries.push({ date: date.format("YYYY-MM-DD"), content: "read" });
-}
-
-renderRadialYear(this.container, { year, entries });
-```
-````
-
-A fuller single-ring example with a green-to-red gradient is in [`examples/drinking-tracker.md`](examples/drinking-tracker.md).
-
 ### Rings and data types
 
 A calendar has one ring by default: the `entries` you pass at the top level, as in the examples above. To draw several habits at once, pass `rings` instead, and each becomes a concentric ring, the first on the outside. (A `rings` list with a single item is fine too, and is the way to give one ring a `type`, a `name` or its own `colors`.) Each ring is `{ name?, type?, entries, colors?, intensityScaleEnd? }`; top-level `entries` are ignored when `rings` is given. The ring `type` says how its entries are read:
@@ -224,38 +289,6 @@ renderRadialYear(this.container, {
 ```
 
 Rings share the space of a single ring, so each gets thinner as you add more; two or three work well. Hovering a slice shows the ring's name, and the centre summary lists each ring's count. Each ring's `colors` are merged over the top-level `colors`, and `intensityScaleEnd` falls back to the top-level value. Zooming into a month works on every ring at once. A full example, with drinking as numbers and physical activity as yes/blank, is in [`examples/drinking-and-physical.md`](examples/drinking-and-physical.md).
-
-### Zooming into a month
-
-Click a month label to zoom into that month: its days are drawn as larger slices with day numbers. Click the month name in the centre, or press Escape, to return to the full year.
-
-Set `zoomPadding` to also show some of the neighbouring months, dimmed so the month itself stands out but runs of days that cross a month boundary stay visible:
-
-```js
-renderRadialYear(this.container, { year, entries, zoomPadding: 7 });
-```
-
-`zoomPadding` is the number of days to show either side of the month. The default is `0` (the month only). It is capped at the length of the neighbouring month, and never reaches beyond the start or end of `year`. The centre count covers the zoomed month only.
-
-When padding is on, a small gap (`zoomGap`, default 3 segments) is left at the top of the circle where the last padding day meets the first, so a run ending in early September is not mistaken for one continuing from late July. Set `zoomGap` to `0` to remove it.
-
-### Settings
-
-Settings → Radial Year Calendar holds defaults for every calendar. An option given in a calendar's own data always overrides the matching setting, and changes apply the next time a note is rendered.
-
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| Zoom padding | 0 | Same as `zoomPadding`. |
-| Zoom gap | 3 | Same as `zoomGap`. |
-| Show today | on | Same as `showToday`. |
-| Show summary | on | Same as `showSummary`. |
-| Days recorded as "no" | Leave blank | Same as `noLook`: leave blank, darker, desaturated or both. |
-
-Below these is a **Planned features** section: styled tooltip, click a day to open its note, highlight streaks, shade weekends, colour ramp, ring thickness, start position, layout, goal arcs (and days per week). These are saved but do nothing yet; they are there so your choices are ready when each roadmap feature arrives.
-
-### Switching from Heatmap Calendar
-
-Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadialYear(this.container, calendarData)`. The `year`, `entries`, `colors` and `intensityScaleEnd` fields behave the same. Heatmap-only options (such as `showCurrentDayBorder`) are ignored. If you used a hand-rolled tooltip, move the text into each entry's `content`.
 
 ## Troubleshooting
 
@@ -283,7 +316,9 @@ Planned, roughly in order:
 9. **Ring-per-month layout (option).** Twelve rings, one per month, as an alternative to the single year ring.
 10. **Concentric rings (experimental).** Started: `rings` draws one ring per habit (see [Rings and data types](#rings-and-data-types)). Still to try: more than three rings, and per-ring settings.
 
-## Getting it into the community plugin list
+## For maintainers
+
+### Getting it into the community plugin list
 
 Notes for when this is ready to go public:
 
@@ -296,7 +331,7 @@ Notes for when this is ready to go public:
 
 Until then, BRAT is the easiest way for others to try it.
 
-## Development
+### Development
 
 There is no build step: `main.js` is plain JavaScript. To test changes, copy the three plugin files into a vault's `.obsidian/plugins/radial-year-calendar/` folder and reload Obsidian (or toggle the plugin off and on).
 
