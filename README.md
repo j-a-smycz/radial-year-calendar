@@ -287,9 +287,9 @@ Planned, roughly in order:
 
 Notes for when this is ready to go public:
 
-1. Add a `LICENSE` file (MIT is the usual choice).
-2. Add `versions.json` mapping each plugin version to its minimum Obsidian version, e.g. `{ "0.1.0": "0.12.0" }`.
-3. Make sure `manifest.json` has a unique `id`, a `version`, a short `description` ending with a full stop, and an `authorUrl`.
+1. ~~Add a `LICENSE` file (MIT is the usual choice).~~ Done.
+2. ~~Add `versions.json` mapping each plugin version to its minimum Obsidian version, e.g. `{ "0.1.0": "0.12.0" }`.~~ Done.
+3. ~~Make sure `manifest.json` has a unique `id`, a `version`, a short `description` ending with a full stop, and an `authorUrl`.~~ Done.
 4. Make a GitHub release whose **tag exactly matches the version** in `manifest.json` (no leading `v`), and attach `main.js`, `manifest.json` and `styles.css` as release assets.
 5. Open a pull request against [obsidianmd/obsidian-releases](https://github.com/obsidianmd/obsidian-releases) adding an entry to `community-plugins.json`.
 6. Check the [developer policies](https://docs.obsidian.md/Developer+policies) and [plugin guidelines](https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines) first. Review is manual and can take a while.
@@ -302,4 +302,4 @@ There is no build step: `main.js` is plain JavaScript. To test changes, copy the
 
 ## Licence
 
-To be decided before the first public release.
+MIT. See [LICENSE](LICENSE).

@@ -1,1 +1,10 @@
-{"id":"radial-year-calendar","name":"Radial Year Calendar","version":"0.1.0","minAppVersion":"0.12.0","description":"A circular year view for DataviewJS: one slice per day. Same data shape as Heatmap Calendar.","author":"Jacob Smycz","isDesktopOnly":false}
+{
+  "id": "radial-year-calendar",
+  "name": "Radial Year Calendar",
+  "version": "0.1.0",
+  "minAppVersion": "0.12.0",
+  "description": "A circular year view of your habits: one slice per day.",
+  "author": "Jacob Smycz",
+  "isDesktopOnly": false,
+  "authorUrl": "https://github.com/j-a-smycz"
+}
