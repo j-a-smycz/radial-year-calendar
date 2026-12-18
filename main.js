@@ -128,7 +128,7 @@ function renderRadialYear(container, data) {
   const RING_GAP = 4;
   const thickness = (R_OUTER - R_INNER - RING_GAP * (rings.length - 1)) / rings.length;
 
-  container.empty ? container.empty() : (container.innerHTML = "");
+  container.replaceChildren();
   const wrapper = document.createElement("div");
   wrapper.className = "radial-year";
   wrapper.tabIndex = -1;
