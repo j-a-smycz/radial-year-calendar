@@ -57,4 +57,29 @@ rings:
 
 Add `layout: months` to draw one ring per month instead (a block with several rings gets one chart per ring).
 
-To streak dry days on the drinking ring while the physical ring streaks yes days, give the drinking ring `counts: zero`.
+## A habit you build and a habit you avoid
+
+`aim: yes` (the default) is for something you do, and `aim: no` is for something you avoid. Here reading is good when it is yes, with a goal of at least 4 days a week. Drinking is good when it is no or 0, so the streak counts dry days, and the goal is at most 2 drinking days a week.
+
+````markdown
+```radial-year
+year: 2026
+source: Daily Notes
+highlightStreaks: true
+goalEnabled: true
+rings:
+  - name: Reading
+    field: reading
+    type: boolean
+    colours: "#4c9be8"
+    goal: 4
+  - name: Drinking
+    field: drinking
+    type: number
+    max: 10
+    words: { no: 0 }
+    aim: no
+    limit: 2
+    label: dry days
+```
+````

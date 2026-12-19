@@ -130,6 +130,50 @@ colours:
 
 Known limits: the block has fewer colour controls than DataviewJS (see the table above). There is no per-value colour map, only gradients and statuses. The chart redraws about half a second after a note in its `source` folder changes, and keeps the month you have zoomed into. An example is in [`examples/code-block.md`](examples/code-block.md).
 
+### Tracking things you do and things you avoid
+
+A ring can track a habit you want to do (reading, running) or one you want to avoid (drinking, smoking). Tell it which with `aim`:
+
+- `aim: yes` (the default) is for a habit you build. A day recorded as yes is the good day.
+- `aim: no` is for a habit you avoid. A day recorded as no, or as 0 on a number ring, is the good day, and a yes or a non-zero number is a slip.
+
+```radial-year
+year: 2026
+source: Daily Notes
+rings:
+  - name: Reading
+    field: reading
+    type: boolean
+    colours: "#4c9be8"
+    goal: 4
+  - name: Drinking
+    field: drinking
+    type: number
+    max: 10
+    words: { no: 0 }
+    aim: no
+    limit: 2
+    label: dry days
+```
+
+Here reading is good when it is yes, and the goal is at least 4 reading days a week. Drinking is good when it is no or 0, a streak counts dry days, and the goal is at most 2 drinking days a week.
+
+| | `aim: yes` | `aim: no` |
+| --- | --- | --- |
+| Good day | recorded yes | recorded no, or 0 |
+| Streak | consecutive good days | consecutive good days, so dry days |
+| Goal | `goal: N`: at least N good days a week | `limit: N`: at most N slip days a week |
+| Centre text, with no `count` or `label` | N days logged | N no days (set `label` for your own words, such as "dry days") |
+
+Things to know:
+
+- A day with nothing recorded is never a good day on either kind of ring. Blank is not "no", so log your no days explicitly. The one place blank helps is a limit: an unrecorded week has no logged slips, so it passes a `limit`, whereas it fails a `goal`.
+- On an `aim: no` yes/no ring a recorded no is drawn in the ring colour and a recorded yes (a slip) in `slipColour` (a muted red unless you set it). `noLook` does not apply to these rings. On a number ring, 0 takes the start of the colour palette as usual.
+- A status day (such as sick or recovery) is neither good nor a slip, on either kind of ring. It breaks a streak, does not count towards a `goal`, and does not count against a `limit`.
+- `goal` belongs to `aim: yes` rings and `limit` to `aim: no` rings. A block that mixes them shows an error that says so. Goal arcs need the **Goal arcs** setting on for both. An `aim: no` ring with no `limit` gets no goal arcs.
+- The "Goal: days per week" setting is the default `goal` for yes rings only.
+- In DataviewJS, put `aim: "no"` (and `limit`, `slipColour`) on the ring object, next to `name` and `entries`.
+
 ### Using DataviewJS
 
 In a DataviewJS ring, an entry whose `value` or `intensity` is 0 is not counted in the centre (it is still drawn), so give ready-made colour entries a `value` as well as a `color`, as in the drinking example. `count`, `label` and `showUnrecorded` work on a ring here too.
@@ -189,9 +233,9 @@ Turn on **Styled tooltip** to replace the browser's slow hover tooltip with an i
 
 ### Streaks, weekends and goals
 
-- **Highlight streaks** outlines the longest run of consecutive active days in each ring and adds a "streak N, best M" line to the centre. The current streak is the run ending today (or yesterday, if today is not logged yet). By default days recorded as "no" or 0 break a run; set a ring's `counts` (or `count`) to `zero` to count those days instead, as for dry days, or to `recorded` to count every recorded day. Streaks always cover the whole year, even when zoomed.
+- **Highlight streaks** outlines the longest run of consecutive active days in each ring and adds a "streak N, best M" line to the centre. The current streak is the run ending today (or yesterday, if today is not logged yet). On an `aim: yes` ring a day recorded as "no" or 0 breaks a run; on an `aim: no` ring those are the days that build it (see [Tracking things you do and things you avoid](#tracking-things-you-do-and-things-you-avoid)). Streaks always cover the whole year, even when zoomed.
 - **Shade weekends** draws a thin strip just inside the ring over every Saturday and Sunday.
-- **Goal arcs** marks, with a thin red arc just outside the ring, each complete week (Monday to Sunday, already finished) with fewer active days than the target. The target is the "Goal: days per week" setting, or a ring's own `goal`. What counts as a day is the same as for streaks (a ring's `counts`). Partial weeks at the ends of the year and the current week are not marked.
+- **Goal arcs** marks, with a thin red arc just outside the ring, each complete week (Monday to Sunday, already finished) that misses the ring's goal: fewer good days than its `goal` on an `aim: yes` ring (the "Goal: days per week" setting is the default), or more slip days than its `limit` on an `aim: no` ring. Partial weeks at the ends of the year and the current week are not marked.
 
 ### Ring per month
 
@@ -229,8 +273,10 @@ Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadial
 | `statuses` | Words that get their own colour, for example `{ sick: amber }`. |
 | `label`, `count` | The centre text: `count` is `yes`, `no` (or `zero`), or `recorded` (or `any`, meaning every recorded day, statuses included), and `label` is the words after the number, such as "dry days". A `label` alone counts recorded days. |
 | `showUnrecorded` | Add "· N unrecorded" (past days with nothing recorded) to the ring's centre line. |
-| `counts` | Which days a streak or goal counts on this ring: `yes`, `no` (or `zero`), or `recorded` (or `any`). Without it the ring's `count` is used, and without that every active day counts. Use `counts: zero` on a drinking ring to streak dry days. |
-| `goal` | Days per week this ring aims for, used when goal arcs are on. Overrides the "Goal: days per week" setting for this ring. |
+| `aim` | `yes` (the default) for a habit you build, or `no` for one you avoid. With `no`, a recorded no or 0 is the good day. See [Tracking things you do and things you avoid](#tracking-things-you-do-and-things-you-avoid). |
+| `goal` | `aim: yes` rings: the least good days a week, used when goal arcs are on. Overrides the "Goal: days per week" setting for this ring. |
+| `limit` | `aim: no` rings: the most slip days a week. A week with more gets a goal arc. |
+| `slipColour` | `aim: no` yes/no rings: the colour of a slip (a recorded yes). Defaults to a muted red. |
 
 ### Settings
 
@@ -252,11 +298,11 @@ Settings → Radial Year Calendar holds defaults for every calendar. An option g
 | Highlight streaks | off | Same as `highlightStreaks`. See [Streaks, weekends and goals](#streaks-weekends-and-goals). |
 | Shade weekends | off | Same as `shadeWeekends`. |
 | Goal arcs | off | Same as `goalEnabled`. |
-| Goal: days per week | 5 | The target used by goal arcs. A ring's own `goal` overrides it. |
+| Goal: days per week | 5 | The least good days a week for a yes ring. A ring's own `goal` overrides it, and `aim: no` rings use `limit` instead. |
 
 ### DataviewJS options
 
-Every option below, and `ringThickness`, `startPosition`, `layout`, `styledTooltip`, `clickToOpenNote`, `highlightStreaks`, `shadeWeekends`, `goalEnabled` and `goalDaysPerWeek`, can also be set for every calendar in the plugin's settings (Settings → Radial Year Calendar). In DataviewJS, an entry may carry `path` (a note's path) for click to open, instead of matching by date, and a ring may carry `goal`. An option given in a calendar's own data overrides the setting.
+Every option below, and `ringThickness`, `startPosition`, `layout`, `styledTooltip`, `clickToOpenNote`, `highlightStreaks`, `shadeWeekends`, `goalEnabled` and `goalDaysPerWeek`, can also be set for every calendar in the plugin's settings (Settings → Radial Year Calendar). In DataviewJS, an entry may carry `path` (a note's path) for click to open, instead of matching by date, and a ring may carry `aim`, `goal`, `limit` and `slipColour`. An option given in a calendar's own data overrides the setting.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -323,6 +369,7 @@ Rings share the space of a single ring, so each gets thinner as you add more; tw
 - **A `"number"` ring is all one colour:** set `intensityScaleEnd` to the largest value you expect, so the values spread along the ramp.
 - **A `radial-year` block shows an error:** the message names the problem, usually a YAML indent or a missing `rings:` list.
 - **A `radial-year` ring is empty:** check `source` is the right folder, the note names start with `YYYY-MM-DD` (or `date` names a real frontmatter field), and `field` matches the field name.
+- **The streak on a habit I avoid says 0:** set `aim: no` on that ring. Without it a recorded no (or 0) is not a good day. Also check the days are recorded: a day left blank is not a no.
 - **A setting seems to have no effect:** an option in the calendar's own data overrides the setting, and open notes only pick up changes when they are next rendered.
 
 ## Roadmap

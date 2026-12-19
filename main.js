@@ -66,13 +66,22 @@ const FALSE_WORDS = new Set(["", "false", "no", "n", "0"]);
  *              so statuses such as "sick" or "recovery" can have their own colour.
  *   "number":  `value` becomes the intensity, scaled by intensityScaleEnd.
  * In every type a value of 0 counts as a recorded "no": still drawn, but not counted as an active day.
+ * With `aim: "no"` on a boolean ring a "no" is drawn in the ring colour and a "yes" in the `slip` colour.
  */
-const resolveEntry = (entry, type) => {
+const resolveEntry = (entry, type, aim = "yes") => {
   if (type === "boolean") {
     if (entry.color !== undefined) return entry;
     const word = String(entry.value ?? true).trim().toLowerCase();
-    if (FALSE_WORDS.has(word)) return null;
-    return TRUE_WORDS.has(word) ? entry : null;
+    // A kind set by the block parser wins; otherwise the words decide. A blank value is an unrecorded day.
+    const isNo = entry.kind !== undefined ? entry.kind === "no" : FALSE_WORDS.has(word) && word !== "";
+    const isYes = entry.kind !== undefined ? entry.kind === "yes" : TRUE_WORDS.has(word);
+    if (aim === "no") {
+      // An avoided habit: a recorded "no" is the good day, drawn in the ring colour; a "yes" is a slip, drawn in `slip`.
+      if (isNo) return { ...entry, kind: "no" };
+      return isYes ? { ...entry, color: "slip", kind: "yes" } : null;
+    }
+    if (isNo) return { ...entry, kind: "no", blank: true }; // recorded, but drawn blank
+    return isYes ? entry : null;
   }
   if (type === "number") {
     const intensity = Number(entry.value ?? entry.intensity);
@@ -83,6 +92,8 @@ const resolveEntry = (entry, type) => {
   return entry.kind === undefined && amount !== undefined && amount !== null && amount !== "" && Number(amount) === 0 ? { ...entry, kind: "no" } : entry;
 };
 
+// The colour of a slip (a recorded yes) on an `aim: no` boolean ring, unless the ring sets `slipColour`.
+const SLIP_COLOUR = "hsl(0, 55%, 55%)";
 const DEFAULT_LABELS = { yes: "yes days", no: "no days", recorded: "days logged" };
 
 const dayOfYear = (year, month, day) => Math.round((Date.UTC(year, month, day) - Date.UTC(year, 0, 1)) / 86400000);
@@ -91,21 +102,25 @@ const dayOfYear = (year, month, day) => Math.round((Date.UTC(year, month, day) -
 const isoOfDay = (year, index) => new Date(Date.UTC(year, 0, 1 + index)).toISOString().slice(0, 10);
 const isActiveEntry = (entry) => Boolean(entry) && entry.kind !== "no" && !entry.blank;
 
+/** `aim` as "yes" (build a habit, the default) or "no" (avoid one), or null if it is neither. */
+const aimOf = (raw) => {
+  if (raw === undefined || raw === null || raw === "") return "yes";
+  const word = String(raw).trim().toLowerCase();
+  return word === "yes" || word === "true" ? "yes" : word === "no" || word === "false" ? "no" : null;
+};
+
 /**
- * The days a ring's streaks and goals count. A ring's `counts` (yes, no, zero, recorded or any) says so; failing that
- * its `count` does; failing that every active day counts. "no" counts days recorded as no or 0 (for example dry days).
+ * The good days of a ring, for streaks and the weekly goal. An `aim: yes` ring's good days are its active days. An
+ * `aim: no` ring's good days are the days recorded as no or 0. Status days (sick, recovery) and days with nothing
+ * recorded are never good days.
  */
-const countedMode = (ring) => {
-  const raw = ring.counts ?? ring.count;
-  return raw === undefined || raw === null ? undefined : COUNT_ALIASES[String(raw).toLowerCase()];
+const goodDay = (ring) => {
+  if (ring.aim === "no") return (e) => Boolean(e) && e.kind === "no";
+  // A status such as "sick" is recorded but is not a day of the habit. On a yes/no ring a coloured entry is a status.
+  return (e) => isActiveEntry(e) && e.kind !== "status" && !(ring.type === "boolean" && e.color !== undefined);
 };
-const countedBy = (ring) => {
-  const mode = countedMode(ring);
-  if (mode === "yes") return (e) => Boolean(e) && !e.blank && (e.kind === undefined || e.kind === "yes");
-  if (mode === "no") return (e) => Boolean(e) && e.kind === "no";
-  if (mode === "recorded") return (e) => Boolean(e);
-  return isActiveEntry;
-};
+/** The days an `aim: no` ring is trying to avoid: recorded yes, or a non-zero number. Statuses are neither good nor bad. */
+const badDay = (ring) => (e) => Boolean(e) && (e.kind === undefined || e.kind === "yes") && !e.blank && !(ring.type === "boolean" && e.color !== undefined && e.color !== "slip");
 
 /** Streaks over the whole year for one ring: the longest run of active days, and the run ending today (or yesterday if today is unrecorded). */
 const streakInfo = (byDate, year, daysInYear, today, counted = isActiveEntry) => {
@@ -138,10 +153,16 @@ const arcPath = (a0, a1, radius) => {
   return `M${x0} ${y0}A${radius} ${radius} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1}`;
 };
 
-/** Days per week a ring aims for: its own `goal` if it has one, otherwise the plugin setting. */
+const numberOrNaN = (value) => (value === undefined || value === null || value === "" ? NaN : Number(value));
+/** Days per week an `aim: yes` ring aims for at least: its own `goal` if it has one, otherwise the plugin setting. */
 const goalTarget = (ring, data) => {
-  const own = ring.goal === undefined || ring.goal === null || ring.goal === "" ? NaN : Number(ring.goal);
+  const own = numberOrNaN(ring.goal);
   return Number.isFinite(own) ? own : Number(opt(data, "goalDaysPerWeek"));
+};
+/** Most slips a week an `aim: no` ring allows, or null when it sets no `limit` (then it gets no goal arcs). */
+const limitOf = (ring) => {
+  const own = numberOrNaN(ring.limit);
+  return Number.isFinite(own) ? own : null;
 };
 
 const pickColour = (entry, colors, scaleEnd) => {
@@ -344,7 +365,7 @@ function drawMonthsLayout(wrapper, data, ring, ringCount, year, yearStart, thick
  * data: { year, entries: [{ date: "YYYY-MM-DD", color?, intensity?, value?, content? }],
  *         colors?: { name: [css colours] }, intensityScaleEnd?, showToday?, showSummary?, zoomPadding?, zoomGap?,
  *         rings?: [{ name?, type?: "colour" | "boolean" | "number", entries, colors?, intensityScaleEnd?,
- *                    count?: "yes" | "no" | "recorded", label?, showUnrecorded? }] }
+ *                    count?: "yes" | "no" | "recorded", label?, showUnrecorded?, aim?: "yes" | "no", goal?, limit?, slipColour? }] }
  * An entry may carry kind: "yes" | "no" | "status", which `count` uses (no kind counts as "yes").
  * The single-ring shape is the same as Heatmap Calendar's renderHeatmapCalendar. With `rings`, each ring is drawn
  * as a concentric ring, the first on the outside, and the top-level entries are ignored.
@@ -362,21 +383,29 @@ function renderRadialYear(container, data) {
   const zoomGap = Math.max(0, Math.floor(Number(opt(data, "zoomGap"))) || 0);
 
   const rings = (Array.isArray(data.rings) && data.rings.length ? data.rings : [data]).map((ring) => {
+    const aim = aimOf(ring.aim) ?? "yes";
     const byDate = new Map();
     for (const raw of ring.entries ?? []) {
-      const entry = raw && raw.date ? resolveEntry(raw, ring.type) : null;
+      const entry = raw && raw.date ? resolveEntry(raw, ring.type, aim) : null;
       if (entry) byDate.set(String(entry.date).slice(0, 10), entry);
     }
     return {
       name: ring.name,
       byDate,
-      colors: { ...DEFAULT_COLORS, default: defaultRamp(), ...(data.colors ?? {}), ...(ring === data ? {} : ring.colors ?? {}) },
+      colors: {
+        ...DEFAULT_COLORS, default: defaultRamp(),
+        ...(aim === "no" ? { slip: [ring.slipColour ?? SLIP_COLOUR] } : {}),
+        ...(data.colors ?? {}), ...(ring === data ? {} : ring.colors ?? {}),
+      },
       scaleEnd: ring.intensityScaleEnd ?? data.intensityScaleEnd,
-      count: ring.count,
+      // An avoided habit counts its no days in the centre unless the ring says otherwise.
+      count: ring.count ?? (aim === "no" && ring.label === undefined ? "no" : undefined),
       label: ring.label,
       showUnrecorded: ring.showUnrecorded,
+      aim,
+      type: ring.type,
       goal: ring.goal,
-      counts: ring.counts,
+      limit: ring.limit,
     };
   });
   // The rings share the band between rInner and R_OUTER, with a small gap between them.
@@ -439,7 +468,7 @@ function renderRadialYear(container, data) {
     // Per ring: days by kind of entry (active is every recorded day except "no" and 0), and past days with nothing recorded.
     const tally = rings.map(() => ({ yes: 0, no: 0, active: 0, recorded: 0, unrecorded: 0 }));
     const today = new Date().toLocaleDateString("en-CA");
-    const streaks = opt(data, "highlightStreaks") ? rings.map((ring) => streakInfo(ring.byDate, year, daysInYear, today, countedBy(ring))) : null;
+    const streaks = opt(data, "highlightStreaks") ? rings.map((ring) => streakInfo(ring.byDate, year, daysInYear, today, goodDay(ring))) : null;
     const shadeWeekends = Boolean(opt(data, "shadeWeekends"));
     const goalOn = Boolean(opt(data, "goalEnabled"));
     for (let i = 0; i < count; i++) {
@@ -486,11 +515,20 @@ function renderRadialYear(container, data) {
         const weekStart = first + i - 6;
         const arcStart = yearStart + slot(i - 6) * step + GAP;
         rings.forEach((ring, r) => {
-          const target = goalTarget(ring, data);
-          const counted = countedBy(ring);
-          let active = 0;
-          for (let k = 0; k < 7; k++) if (counted(ring.byDate.get(isoOfDay(year, weekStart + k)))) active++;
-          if (active >= target) return;
+          let missed;
+          if (ring.aim === "no") {
+            const limit = limitOf(ring);
+            if (limit === null) return;
+            let slips = 0;
+            for (let k = 0; k < 7; k++) if (badDay(ring)(ring.byDate.get(isoOfDay(year, weekStart + k)))) slips++;
+            missed = slips > limit;
+          } else {
+            const target = goalTarget(ring, data);
+            let good = 0;
+            for (let k = 0; k < 7; k++) if (goodDay(ring)(ring.byDate.get(isoOfDay(year, weekStart + k)))) good++;
+            missed = good < target;
+          }
+          if (!missed) return;
           // Ring 0 sits at R_OUTER+1 (not +2) so it stays clear of the month ticks, which start at R_OUTER+2; other rings use the gap above them.
           const radius = R_OUTER - r * (thickness + RING_GAP) + (r === 0 ? 1 : 2);
           svg.appendChild(el("path", { d: arcPath(arcStart, a1, radius), class: outside ? "ry-goal-miss ry-pad" : "ry-goal-miss" }));
@@ -695,7 +733,10 @@ async function blockToData(app, config) {
     const words = Object.fromEntries(Object.entries(def.words ?? {}).map(([word, value]) => [word.toLowerCase(), value]));
     const statuses = new Set(Object.keys(def.statuses ?? {}).map((name) => name.toLowerCase()));
     const count = def.count !== undefined ? COUNT_ALIASES[String(def.count).toLowerCase()] : def.label !== undefined ? "recorded" : undefined;
-    if (def.counts !== undefined && !COUNT_ALIASES[String(def.counts).toLowerCase()]) throw new Error(`ring "${def.name ?? def.field}": counts must be yes, no, zero, recorded or any`);
+    const aim = aimOf(def.aim);
+    if (!aim) throw new Error(`ring "${def.name ?? def.field}": aim must be yes or no`);
+    if (aim === "no" && def.goal !== undefined) throw new Error(`ring "${def.name ?? def.field}": an aim: no ring uses limit (most slips a week), not goal`);
+    if (aim === "yes" && def.limit !== undefined) throw new Error(`ring "${def.name ?? def.field}": limit needs aim: no; use goal for the least days a week`);
     if (def.count !== undefined && !count) throw new Error(`ring "${def.name ?? def.field}": count must be yes, no, zero, recorded or any`);
 
     // What each day holds: a status, a yes, a recorded no, or (for numbers) a value. Blank or unreadable stays unrecorded.
@@ -743,11 +784,14 @@ async function blockToData(app, config) {
         colors[`value:${clamped}`] = [hslCss(colourAt(stops, clamped))];
         return { date: f.date, color: `value:${clamped}`, value: f.number, content: f.content, kind: f.kind };
       }
+      // On an avoided habit the "no" days are the good ones: drawn in the ring colour, with a "yes" drawn as a slip.
+      if (aim === "no") return { date: f.date, content: f.content, kind: f.kind };
       return f.kind === "yes" ? { date: f.date, value: true, content: f.content, kind: "yes" } : { date: f.date, color: "no", blank: blankNo, content: f.content, kind: "no" };
     }
     return {
       name: def.name, type, entries, colors, intensityScaleEnd: max, count, label: def.label,
-      showUnrecorded: def.showUnrecorded === true, goal: def.goal, counts: def.counts,
+      showUnrecorded: def.showUnrecorded === true, aim, goal: def.goal, limit: def.limit,
+      slipColour: def.slipColour !== undefined ? colourOf(def.slipColour) : undefined,
     };
   });
   return {
@@ -883,7 +927,7 @@ class RadialYearSettingTab extends PluginSettingTab {
     toggle("Goal arcs", "Mark periods that miss a target you set.", "goalEnabled");
     new Setting(containerEl)
       .setName("Goal: days per week")
-      .setDesc("The target used by goal arcs.")
+      .setDesc("The least days a week a yes ring should reach. Rings that avoid something use their own limit instead.")
       .addSlider((slider) =>
         slider
           .setLimits(1, 7, 1)
