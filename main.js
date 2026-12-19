@@ -10,7 +10,6 @@ const DEFAULT_SETTINGS = {
   showToday: true,
   showSummary: true,
   noLook: "blank",
-  // Planned features: these are stored but not used yet.
   colours: [...DEFAULT_COLORS.default],
   ringThickness: 80,
   startPosition: "top",
@@ -24,6 +23,12 @@ const DEFAULT_SETTINGS = {
 };
 // Current plugin settings; a calendar's own data options take priority over these.
 let settings = { ...DEFAULT_SETTINGS };
+// The Obsidian app, set when the plugin loads, for features that open notes.
+let appRef = null;
+// A calendar's own option if it set one, otherwise the plugin setting.
+const opt = (data, key) => data[key] ?? settings[key];
+// Angle of the first day of the year (radians; 0 is the right, angles run clockwise).
+const START_ANGLES = { top: -Math.PI / 2, right: 0, bottom: Math.PI / 2, left: Math.PI };
 
 const SIZE = 520;
 const CENTRE = SIZE / 2;
@@ -103,10 +108,10 @@ const zoomMemory = new WeakMap();
  */
 function renderRadialYear(container, data) {
   const year = Number(data.year) || new Date().getFullYear();
-  const yearStart = -Math.PI / 2;
+  const yearStart = START_ANGLES[opt(data, "startPosition")] ?? START_ANGLES.top;
   const daysInYear = dayOfYear(year, 12, 1);
-  const padding = Math.max(0, Math.floor(Number(data.zoomPadding ?? settings.zoomPadding)) || 0);
-  const zoomGap = Math.max(0, Math.floor(Number(data.zoomGap ?? settings.zoomGap)) || 0);
+  const padding = Math.max(0, Math.floor(Number(opt(data, "zoomPadding"))) || 0);
+  const zoomGap = Math.max(0, Math.floor(Number(opt(data, "zoomGap"))) || 0);
 
   const rings = (Array.isArray(data.rings) && data.rings.length ? data.rings : [data]).map((ring) => {
     const byDate = new Map();
@@ -232,7 +237,7 @@ function renderRadialYear(container, data) {
       }
     }
 
-    if ((data.showToday ?? settings.showToday) !== false) {
+    if (opt(data, "showToday") !== false) {
       const now = new Date();
       if (now.getFullYear() === year) {
         const i = dayOfYear(year, now.getMonth(), now.getDate()) - first;
@@ -247,7 +252,7 @@ function renderRadialYear(container, data) {
     heading.textContent = zoomed === null ? String(year) : MONTHS[zoomed];
     svg.appendChild(heading);
     if (zoomed !== null) heading.addEventListener("click", () => setZoom(null));
-    if ((data.showSummary ?? settings.showSummary) !== false) {
+    if (opt(data, "showSummary") !== false) {
       // One line per ring. With a `count`: "N label". Otherwise "N days logged", prefixed with the ring's name when there are several.
       rings.forEach((ring, r) => {
         const sub = el("text", { x: CENTRE, y: CENTRE + 20 + r * 16, class: "ry-sub" });
@@ -504,12 +509,6 @@ class RadialYearSettingTab extends PluginSettingTab {
         toggle.setValue(this.plugin.settings.showSummary).onChange((value) => this.plugin.updateSetting("showSummary", value))
       );
 
-    new Setting(containerEl).setName("Planned features").setHeading();
-    containerEl.createEl("p", {
-      text: "These options are saved but don't change anything yet. They're here so your choices are ready when each feature arrives (see the roadmap in the README).",
-      cls: "setting-item-description",
-    });
-
     const plugin = this.plugin;
     const toggle = (name, desc, key) =>
       new Setting(containerEl)
@@ -517,10 +516,7 @@ class RadialYearSettingTab extends PluginSettingTab {
         .setDesc(desc)
         .addToggle((t) => t.setValue(plugin.settings[key]).onChange((value) => plugin.updateSetting(key, value)));
 
-    toggle("Styled tooltip", "Replace the browser's hover tooltip with a styled one that appears instantly.", "styledTooltip");
-    toggle("Click a day to open its note", "Open the matching daily note when you click a slice.", "clickToOpenNote");
-    toggle("Highlight streaks", "Highlight runs of consecutive logged days, and show the longest and current run in the centre.", "highlightStreaks");
-    toggle("Shade weekends", "Faint shading behind weekend days to show weekly patterns.", "shadeWeekends");
+    new Setting(containerEl).setName("Appearance").setHeading();
 
     new Setting(containerEl)
       .setName("Colour ramp")
@@ -568,6 +564,13 @@ class RadialYearSettingTab extends PluginSettingTab {
           .onChange((value) => plugin.updateSetting("layout", value))
       );
 
+    new Setting(containerEl).setName("Interaction").setHeading();
+    toggle("Styled tooltip", "Replace the browser's hover tooltip with a styled one that appears instantly.", "styledTooltip");
+    toggle("Click a day to open its note", "Open the matching daily note when you click a slice.", "clickToOpenNote");
+
+    new Setting(containerEl).setName("Highlights").setHeading();
+    toggle("Highlight streaks", "Highlight runs of consecutive logged days, and show the longest and current run in the centre.", "highlightStreaks");
+    toggle("Shade weekends", "Faint shading behind weekend days to show weekly patterns.", "shadeWeekends");
     toggle("Goal arcs", "Mark periods that miss a target you set.", "goalEnabled");
     new Setting(containerEl)
       .setName("Goal: days per week")
@@ -586,6 +589,7 @@ module.exports = class RadialYearCalendar extends Plugin {
   async onload() {
     this.settings = { ...DEFAULT_SETTINGS, ...(await this.loadData()) };
     settings = this.settings;
+    appRef = this.app;
     this.addSettingTab(new RadialYearSettingTab(this.app, this));
     window.renderRadialYear = renderRadialYear;
     this.registerMarkdownCodeBlockProcessor("radial-year", async (source, el, ctx) => {
@@ -634,6 +638,7 @@ module.exports = class RadialYearCalendar extends Plugin {
     await this.saveData(this.settings);
   }
   onunload() {
+    appRef = null;
     delete window.renderRadialYear;
   }
 };
