@@ -14,7 +14,7 @@
 .radial-year .ry-day { fill: var(--text-muted); font-size: 11px; text-anchor: middle; dominant-baseline: middle; font-family: var(--font-interface); }
 .radial-year .ry-pad { opacity: 0.35; }
 
-.radial-year .ry-tooltip {
+.ry-tooltip {
   position: fixed;
   z-index: var(--layer-tooltip, 1000);
   pointer-events: none;
@@ -32,7 +32,8 @@
   cursor: pointer;
 }
 .radial-year .ry-streak { stroke: var(--text-accent); stroke-width: 1.5; }
-.radial-year .ry-weekend { fill: var(--background-modifier-hover); }
+.radial-year .ry-weekend { fill: var(--text-muted); opacity: 0.6; }
+.radial-year .ry-weekend.ry-pad { opacity: 0.25; }
 .radial-year .ry-goal-miss { fill: none; stroke: var(--text-error); stroke-width: 2; }
 .radial-year .ry-ringlabel { fill: var(--text-muted); font-size: 7.5px; text-anchor: middle; dominant-baseline: middle; font-family: var(--font-interface); pointer-events: none; }
 .radial-year .ry-today-ring { stroke: var(--background-primary); stroke-width: 1; pointer-events: none; }

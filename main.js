@@ -141,7 +141,7 @@ const pickColour = (entry, colors, scaleEnd) => {
 const zoomMemory = new WeakMap();
 
 /** Adds the tooltip text or data attributes and the click-to-open attributes to a day's slice. */
-function tagSlice(path, iso, ring, entry, styledTip, clickOpen) {
+function tagSlice(path, iso, ring, entry, styledTip, clickOpen, openByDate) {
   const text = entry && entry.content !== undefined ? entry.content : null;
   if (styledTip) {
     path.setAttribute("data-date", iso);
@@ -152,20 +152,40 @@ function tagSlice(path, iso, ring, entry, styledTip, clickOpen) {
     title.textContent = ring.name ? `${iso} · ${ring.name}${text !== null ? `: ${text}` : ""}` : text !== null ? `${iso}: ${text}` : iso;
     path.appendChild(title);
   }
-  if (clickOpen && entry && entry.path) {
-    path.setAttribute("data-path", entry.path);
-    path.classList.add("ry-openable");
+  if (clickOpen && entry && !entry.blank) {
+    if (entry.path) {
+      path.setAttribute("data-path", entry.path);
+      path.classList.add("ry-openable");
+    } else if (openByDate) {
+      // No path known (a DataviewJS chart): the click looks for a note whose name starts with this date.
+      path.setAttribute("data-date", iso);
+      path.classList.add("ry-openable");
+    }
   }
 }
 
+/** The note for a date when a chart gives no paths: a note named exactly the date, else one whose name starts with it. */
+function noteForDate(date) {
+  const files = appRef.vault.getMarkdownFiles();
+  return files.find((f) => f.basename === date) ?? files.find((f) => f.basename.startsWith(date));
+}
+
+// The styled tooltip of each wrapper, kept on the page body so no ancestor of the chart can clip or offset it.
+const tooltipOf = new WeakMap();
+
 /** Adds the delegated styled-tooltip and click-to-open listeners to a chart's svg, once it is in the wrapper. */
 function attachSvgListeners(wrapper, svg, styledTip, clickOpen) {
+  tooltipOf.get(wrapper)?.remove();
+  tooltipOf.delete(wrapper);
   if (styledTip) {
-    const tip = document.createElement("div");
+    const doc = wrapper.ownerDocument;
+    const tip = doc.createElement("div");
     tip.className = "ry-tooltip";
     tip.style.display = "none";
-    wrapper.appendChild(tip);
+    doc.body.appendChild(tip);
+    tooltipOf.set(wrapper, tip);
     const showTip = (event) => {
+      if (!wrapper.isConnected) { tip.remove(); return; }
       const slice = event.target.closest && event.target.closest("path");
       if (!slice || !slice.hasAttribute("data-date")) { tip.style.display = "none"; return; }
       const ring = slice.getAttribute("data-ring");
@@ -180,8 +200,8 @@ function attachSvgListeners(wrapper, svg, styledTip, clickOpen) {
       const margin = 8;
       const w = tip.offsetWidth;
       const h = tip.offsetHeight;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
+      const vw = doc.defaultView.innerWidth;
+      const vh = doc.defaultView.innerHeight;
       let x = event.clientX + 12;
       let y = event.clientY + 12;
       if (x + w + margin > vw) x = event.clientX - w - 12;
@@ -196,10 +216,11 @@ function attachSvgListeners(wrapper, svg, styledTip, clickOpen) {
   if (clickOpen) {
     svg.addEventListener("click", (event) => {
       const slice = event.target.closest && event.target.closest("path");
-      const path = slice && slice.getAttribute("data-path");
-      if (!path || !appRef) return;
-      const file = appRef.vault.getAbstractFileByPath(path);
-      if (file) appRef.workspace.getLeaf(false).openFile(file);
+      if (!slice || !appRef) return;
+      const path = slice.getAttribute("data-path");
+      const date = slice.getAttribute("data-date");
+      const file = path ? appRef.vault.getAbstractFileByPath(path) : slice.classList.contains("ry-openable") && date ? noteForDate(date) : null;
+      if (file) appRef.workspace.getLeaf("tab").openFile(file);
     });
   }
 }
@@ -246,7 +267,7 @@ function drawMonthsLayout(wrapper, data, ring, ringCount, year, yearStart, thick
         }
       } else if (iso <= today) tally.unrecorded++;
       if (entry && !entry.blank) path.setAttribute("fill", pickColour(entry, ring.colors, ring.scaleEnd));
-      tagSlice(path, iso, ring, entry, styledTip, clickOpen);
+      tagSlice(path, iso, ring, entry, styledTip, clickOpen, data.pathsKnown !== true);
       svg.appendChild(path);
       // Today's dot sits at the middle of the slice (the only place that cannot touch the next ring), small enough to stay inside it.
       if (iso === today && opt(data, "showToday") !== false) {
@@ -422,13 +443,13 @@ function renderRadialYear(container, data) {
         if (streaks && streaks[r].best > 0 && first + i >= streaks[r].bestStart && first + i < streaks[r].bestStart + streaks[r].best) {
           path.classList.add("ry-streak");
         }
-        tagSlice(path, iso, ring, entry, styledTip, clickOpen);
+        tagSlice(path, iso, ring, entry, styledTip, clickOpen, data.pathsKnown !== true);
         svg.appendChild(path);
       });
 
-      // Weekend strip: 3 units wide at rInner-5..rInner-2, inside the ring band and outside the today dot (which reaches rInner-6).
+      // Weekend strip: 4 units wide at rInner-5..rInner-1, inside the ring band and outside the today dot (which reaches rInner-6).
       if (shadeWeekends && (date.getUTCDay() === 0 || date.getUTCDay() === 6)) {
-        svg.appendChild(el("path", { d: slicePath(a0, a1, rInner - 2, rInner - 5), class: outside ? "ry-weekend ry-pad" : "ry-weekend" }));
+        svg.appendChild(el("path", { d: slicePath(a0, a1, rInner - 1, rInner - 5), class: outside ? "ry-weekend ry-pad" : "ry-weekend" }));
       }
       // Goal arcs, drawn on each Sunday for a week that is fully visible, inside the year and over (Sunday before today).
       if (goalOn && date.getUTCDay() === 0 && i >= 6 && iso < today) {
@@ -698,7 +719,7 @@ async function blockToData(app, config) {
     };
   });
   return {
-    year, rings, showToday: config.showToday, showSummary: config.showSummary, zoomPadding: config.zoomPadding, zoomGap: config.zoomGap,
+    year, rings, pathsKnown: true, showToday: config.showToday, showSummary: config.showSummary, zoomPadding: config.zoomPadding, zoomGap: config.zoomGap,
     startPosition: config.startPosition, ringThickness: config.ringThickness, layout: config.layout,
     styledTooltip: config.styledTooltip, clickToOpenNote: config.clickToOpenNote, highlightStreaks: config.highlightStreaks,
     shadeWeekends: config.shadeWeekends, goalEnabled: config.goalEnabled, goalDaysPerWeek: config.goalDaysPerWeek,
