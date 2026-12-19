@@ -56,7 +56,7 @@ From there you can add more rings, numbers, colours and centre counts: see [The 
 
 ## Requirements
 
-- Obsidian 0.12.0 or later.
+- Obsidian 1.1.0 or later.
 - Nothing else for the [`radial-year` code block](#the-radial-year-code-block), which reads your notes directly.
 - Optional: the [Dataview](https://github.com/blacksmithgu/obsidian-dataview) plugin, with **Enable JavaScript Queries** turned on, if you would rather call the plugin from a DataviewJS block (see [Using DataviewJS](#using-dataviewjs)).
 
