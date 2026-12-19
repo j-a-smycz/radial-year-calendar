@@ -183,6 +183,20 @@ renderRadialYear(this.container, { year, entries, zoomPadding: 7 });
 
 When padding is on, a small gap (`zoomGap`, default 3 segments) is left at the top of the circle where the last padding day meets the first, so a run ending in early September is not mistaken for one continuing from late July. Set `zoomGap` to `0` to remove it.
 
+### Tooltip and opening notes
+
+Turn on **Styled tooltip** to replace the browser's slow hover tooltip with an instant one showing the date, the ring name and the day's value. Turn on **Click a day to open its note** to open the matching daily note when you click a slice. A day with no note does nothing: the plugin never creates notes. In a `radial-year` block the note is found for you. In DataviewJS, give each entry a `path`. On a touch screen a tap opens the note if click to open is on and the day has a note; otherwise it shows the tooltip.
+
+### Streaks, weekends and goals
+
+- **Highlight streaks** outlines the longest run of consecutive active days in each ring and adds a "streak N, best M" line to the centre. The current streak is the run ending today (or yesterday, if today is not logged yet). Days recorded as "no" and blank days break a run. Streaks always cover the whole year, even when zoomed.
+- **Shade weekends** draws a thin strip just inside the ring over every Saturday and Sunday.
+- **Goal arcs** marks, with a thin red arc just outside the ring, each complete week (Monday to Sunday, already finished) with fewer active days than the target. The target is the "Goal: days per week" setting, or a ring's own `goal`. Partial weeks at the ends of the year and the current week are not marked.
+
+### Ring per month
+
+Set the layout to `months` (setting, or `layout: months` in a block) to draw twelve rings, one per month, January on the outside. Every month's days are spread round the full circle, so day 1 of each month lines up. Limits: a block with more than one ring keeps the single layout, so no habit is hidden; zoom is off; streaks, weekend shading and goal arcs are not drawn; a long centre line (for example with `showUnrecorded`) is dropped if it does not fit.
+
 ### Switching from Heatmap Calendar
 
 Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadialYear(this.container, calendarData)`. The `year`, `entries`, `colors` and `intensityScaleEnd` fields behave the same. Heatmap-only options (such as `showCurrentDayBorder`) are ignored. If you used a hand-rolled tooltip, move the text into each entry's `content`.
@@ -196,7 +210,7 @@ Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadial
 | `year` | The year to draw. Defaults to the current year. |
 | `source` | The folder holding the daily notes. Leave out to search the whole vault. |
 | `date` | `filename` (the default: the note's name starts with `YYYY-MM-DD`) or the name of a frontmatter field holding the date. |
-| `showToday`, `showSummary`, `zoomPadding`, `zoomGap`, `noLook` | The same as the [settings](#settings), for this block only. |
+| `showToday`, `showSummary`, `zoomPadding`, `zoomGap`, `noLook`, `ringThickness`, `startPosition`, `layout`, `styledTooltip`, `clickToOpenNote`, `highlightStreaks`, `shadeWeekends`, `goalEnabled`, `goalDaysPerWeek` | The same as the [settings](#settings), for this block only. |
 | `rings` | The list of habits, first on the outside. Required. |
 
 ### Ring options
@@ -215,6 +229,7 @@ Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadial
 | `statuses` | Words that get their own colour, for example `{ sick: amber }`. |
 | `label`, `count` | The centre text: `count` is `yes`, `no` (or `zero`), or `recorded` (or `any`, meaning every recorded day, statuses included), and `label` is the words after the number, such as "dry days". A `label` alone counts recorded days. |
 | `showUnrecorded` | Add "· N unrecorded" (past days with nothing recorded) to the ring's centre line. |
+| `goal` | Days per week this ring aims for, used when goal arcs are on. Overrides the "Goal: days per week" setting for this ring. |
 
 ### Settings
 
@@ -227,12 +242,20 @@ Settings → Radial Year Calendar holds defaults for every calendar. An option g
 | Show today | on | Same as `showToday`. |
 | Show summary | on | Same as `showSummary`. |
 | Days recorded as "no" | Leave blank | Same as `noLook`: leave blank, darker, desaturated or both. |
-
-Below these is a **Planned features** section: styled tooltip, click a day to open its note, highlight streaks, shade weekends, colour ramp, ring thickness, start position, layout, goal arcs (and days per week). These are saved but do nothing yet; they are there so your choices are ready when each roadmap feature arrives.
+| Colour ramp | green | The default colours, lightest to darkest, for a calendar that gives none of its own. |
+| Ring thickness | 100 | The width of the ring band as a percentage of the default (50 to 150). The ring grows inward. |
+| Start position | Top | Where 1 January sits: top, right, bottom or left. Same as `startPosition`. |
+| Layout | Single ring | `single` or `months`. See [Ring per month](#ring-per-month). |
+| Styled tooltip | off | Same as `styledTooltip`. See [Tooltip and opening notes](#tooltip-and-opening-notes). |
+| Click a day to open its note | off | Same as `clickToOpenNote`. |
+| Highlight streaks | off | Same as `highlightStreaks`. See [Streaks, weekends and goals](#streaks-weekends-and-goals). |
+| Shade weekends | off | Same as `shadeWeekends`. |
+| Goal arcs | off | Same as `goalEnabled`. |
+| Goal: days per week | 5 | The target used by goal arcs. A ring's own `goal` overrides it. |
 
 ### DataviewJS options
 
-`showToday`, `showSummary`, `zoomPadding` and `zoomGap` can also be set for every calendar in the plugin's settings (Settings → Radial Year Calendar). An option given in a calendar's own data overrides the setting.
+Every option below, and `ringThickness`, `startPosition`, `layout`, `styledTooltip`, `clickToOpenNote`, `highlightStreaks`, `shadeWeekends`, `goalEnabled` and `goalDaysPerWeek`, can also be set for every calendar in the plugin's settings (Settings → Radial Year Calendar). In DataviewJS, an entry may carry `path` (a note's path) for click to open, and a ring may carry `goal`. An option given in a calendar's own data overrides the setting.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -303,18 +326,12 @@ Rings share the space of a single ring, so each gets thinner as you add more; tw
 
 ## Roadmap
 
-Planned, roughly in order:
+Done: styled tooltip, month zoom, the `radial-year` code block, streaks, weekend shading, goal arcs, the settings tab, click a day to open its note, ring per month and concentric rings (see [Rings and data types](#rings-and-data-types)).
 
-1. **Hover tooltip.** Replace the native browser tooltip with a styled one that appears instantly and shows the date and value.
-2. ~~**Month zoom.**~~ Done: see [Zooming into a month](#zooming-into-a-month).
-3. ~~**Code block syntax.**~~ Mostly done: see [The `radial-year` code block](#the-radial-year-code-block). Planned for after the first release: shared habit definitions, so a habit is defined once and reused.
-4. **Streaks (toggleable).** Highlight runs of consecutive logged days, with the longest and current run shown in the centre.
-5. **Weekday/weekend cues (toggleable).** Faint shading to show weekly patterns.
-6. **Goal arcs (user-configured).** Users define their own target (for example "5 days a week") in settings or in the block, and periods that miss it are marked.
-7. **Settings tab.** Started: zoom padding, zoom gap, show today and show summary are active. Options for the later roadmap items already appear in the settings under "Planned features" and are saved, but do nothing yet.
-8. **Click a day to open its note.**
-9. **Ring-per-month layout (option).** Twelve rings, one per month, as an alternative to the single year ring.
-10. **Concentric rings (experimental).** Started: `rings` draws one ring per habit (see [Rings and data types](#rings-and-data-types)). Still to try: more than three rings, and per-ring settings.
+Planned after the first release:
+
+1. **Shared habit definitions.** Define a habit once and reuse it across blocks.
+2. **More rings.** Try more than three concentric rings, and per-ring settings.
 
 ## Development
 

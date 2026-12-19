@@ -213,8 +213,8 @@ const MONTHS_LABEL_SLOTS = 2;
 
 /**
  * Draws the months layout into the wrapper: one ring per month, January outside, each month's days spread round the
- * full circle from the start angle so day 1 of every month sits on the same radial line. Only the first ring of
- * the block is drawn. Streaks, weekend shading, goal arcs and zoom are not part of this layout.
+ * full circle from the start angle so day 1 of every month sits on the same radial line. Used only for a block with
+ * a single ring. Streaks, weekend shading, goal arcs and zoom are not part of this layout.
  */
 function drawMonthsLayout(wrapper, data, ring, ringCount, year, yearStart, thicknessPct) {
   const rInner = Math.max(MONTHS_MIN_INNER, R_OUTER - (MONTHS_BAND * thicknessPct) / 100);
@@ -307,7 +307,8 @@ function renderRadialYear(container, data) {
   const yearStart = START_ANGLES[opt(data, "startPosition")] ?? START_ANGLES.top;
   // Ring thickness as a percentage of the default, clamped to 50 to 150. Non-numbers use the default.
   const rawThickness = opt(data, "ringThickness");
-  const thicknessPct = typeof rawThickness === "number" && Number.isFinite(rawThickness) ? Math.min(150, Math.max(50, rawThickness)) : DEFAULT_SETTINGS.ringThickness;
+  const thicknessNumber = rawThickness === "" || rawThickness === null ? NaN : Number(rawThickness);
+  const thicknessPct = Number.isFinite(thicknessNumber) ? Math.min(150, Math.max(50, thicknessNumber)) : DEFAULT_SETTINGS.ringThickness;
   const rInner = R_OUTER - (BAND_WIDTH * thicknessPct) / 100;
   const daysInYear = dayOfYear(year, 12, 1);
   const padding = Math.max(0, Math.floor(Number(opt(data, "zoomPadding"))) || 0);
@@ -340,7 +341,8 @@ function renderRadialYear(container, data) {
   wrapper.tabIndex = -1;
   container.appendChild(wrapper);
 
-  if (opt(data, "layout") === "months") {
+  // The months layout draws one habit, so a block with several rings keeps the single layout rather than hiding habits.
+  if (opt(data, "layout") === "months" && rings.length === 1) {
     drawMonthsLayout(wrapper, data, rings[0], rings.length, year, yearStart, thicknessPct);
     return;
   }
@@ -502,7 +504,9 @@ function renderRadialYear(container, data) {
       // Streak lines go below the summary lines (if shown), one per ring.
       const startRow = opt(data, "showSummary") !== false ? rings.length : 0;
       rings.forEach((ring, r) => {
-        const line = el("text", { x: CENTRE, y: CENTRE + 20 + (startRow + r) * 16, class: "ry-sub" });
+        const offset = 20 + (startRow + r) * 16;
+        if (offset > rInner - 14) return; // would run outside the inner circle
+        const line = el("text", { x: CENTRE, y: CENTRE + offset, class: "ry-sub" });
         const text = `streak ${streaks[r].current}, best ${streaks[r].best}`;
         line.textContent = rings.length > 1 && ring.name ? `${ring.name}: ${text}` : text;
         svg.appendChild(line);
@@ -696,6 +700,8 @@ async function blockToData(app, config) {
   return {
     year, rings, showToday: config.showToday, showSummary: config.showSummary, zoomPadding: config.zoomPadding, zoomGap: config.zoomGap,
     startPosition: config.startPosition, ringThickness: config.ringThickness, layout: config.layout,
+    styledTooltip: config.styledTooltip, clickToOpenNote: config.clickToOpenNote, highlightStreaks: config.highlightStreaks,
+    shadeWeekends: config.shadeWeekends, goalEnabled: config.goalEnabled, goalDaysPerWeek: config.goalDaysPerWeek,
   };
 }
 
@@ -837,8 +843,14 @@ class RadialYearSettingTab extends PluginSettingTab {
 
 module.exports = class RadialYearCalendar extends Plugin {
   async onload() {
-    this.settings = { ...DEFAULT_SETTINGS, ...(await this.loadData()) };
-    if (this.settings.ringThickness === 80) this.settings.ringThickness = 100; // 80 was the old inert default
+    const saved = (await this.loadData()) ?? {};
+    this.settings = { ...DEFAULT_SETTINGS, ...saved };
+    // Before settings version 1 the ring thickness slider did nothing and defaulted to 80; 100 is now the default look.
+    if (!saved.settingsVersion) {
+      if (this.settings.ringThickness === 80) this.settings.ringThickness = 100;
+      this.settings.settingsVersion = 1;
+      await this.saveData(this.settings);
+    }
     settings = this.settings;
     appRef = this.app;
     this.addSettingTab(new RadialYearSettingTab(this.app, this));
