@@ -189,13 +189,13 @@ Turn on **Styled tooltip** to replace the browser's slow hover tooltip with an i
 
 ### Streaks, weekends and goals
 
-- **Highlight streaks** outlines the longest run of consecutive active days in each ring and adds a "streak N, best M" line to the centre. The current streak is the run ending today (or yesterday, if today is not logged yet). Days recorded as "no" and blank days break a run. Streaks always cover the whole year, even when zoomed.
+- **Highlight streaks** outlines the longest run of consecutive active days in each ring and adds a "streak N, best M" line to the centre. The current streak is the run ending today (or yesterday, if today is not logged yet). By default days recorded as "no" or 0 break a run; set a ring's `counts` (or `count`) to `zero` to count those days instead, as for dry days, or to `recorded` to count every recorded day. Streaks always cover the whole year, even when zoomed.
 - **Shade weekends** draws a thin strip just inside the ring over every Saturday and Sunday.
-- **Goal arcs** marks, with a thin red arc just outside the ring, each complete week (Monday to Sunday, already finished) with fewer active days than the target. The target is the "Goal: days per week" setting, or a ring's own `goal`. Partial weeks at the ends of the year and the current week are not marked.
+- **Goal arcs** marks, with a thin red arc just outside the ring, each complete week (Monday to Sunday, already finished) with fewer active days than the target. The target is the "Goal: days per week" setting, or a ring's own `goal`. What counts as a day is the same as for streaks (a ring's `counts`). Partial weeks at the ends of the year and the current week are not marked.
 
 ### Ring per month
 
-Set the layout to `months` (setting, or `layout: months` in a block) to draw twelve rings, one per month, January on the outside. Every month's days are spread round the full circle, so day 1 of each month lines up. Limits: a block with more than one ring keeps the single layout, so no habit is hidden; zoom is off; streaks, weekend shading and goal arcs are not drawn; a long centre line (for example with `showUnrecorded`) is dropped if it does not fit.
+Set the layout to `months` (setting, or `layout: months` in a block) to draw twelve rings, one per month, January on the outside. Every month's days are spread round the full circle, so day 1 of each month lines up. Limits: a block with several rings gets one chart per ring, each named above the circle, side by side or stacked when narrow; zoom is off; streaks, weekend shading and goal arcs are not drawn; a long centre line (for example with `showUnrecorded`) is dropped if it does not fit.
 
 ### Switching from Heatmap Calendar
 
@@ -229,6 +229,7 @@ Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadial
 | `statuses` | Words that get their own colour, for example `{ sick: amber }`. |
 | `label`, `count` | The centre text: `count` is `yes`, `no` (or `zero`), or `recorded` (or `any`, meaning every recorded day, statuses included), and `label` is the words after the number, such as "dry days". A `label` alone counts recorded days. |
 | `showUnrecorded` | Add "· N unrecorded" (past days with nothing recorded) to the ring's centre line. |
+| `counts` | Which days a streak or goal counts on this ring: `yes`, `no` (or `zero`), or `recorded` (or `any`). Without it the ring's `count` is used, and without that every active day counts. Use `counts: zero` on a drinking ring to streak dry days. |
 | `goal` | Days per week this ring aims for, used when goal arcs are on. Overrides the "Goal: days per week" setting for this ring. |
 
 ### Settings

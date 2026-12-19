@@ -55,4 +55,6 @@ rings:
 ```
 ````
 
-Add `layout: months` to draw one ring per month instead (for a block with one ring; a block with several rings keeps the single layout).
+Add `layout: months` to draw one ring per month instead (a block with several rings gets one chart per ring).
+
+To streak dry days on the drinking ring while the physical ring streaks yes days, give the drinking ring `counts: zero`.
