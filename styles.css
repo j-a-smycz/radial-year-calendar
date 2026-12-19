@@ -37,3 +37,5 @@
 .radial-year .ry-goal-miss { fill: none; stroke: var(--text-error); stroke-width: 2; }
 .radial-year .ry-ringlabel { fill: var(--text-muted); font-size: 7.5px; text-anchor: middle; dominant-baseline: middle; font-family: var(--font-interface); pointer-events: none; }
 .radial-year .ry-today-ring { stroke: var(--background-primary); stroke-width: 1; pointer-events: none; }
+.radial-year.ry-multi { flex-wrap: wrap; gap: 1em; }
+.radial-year.ry-multi svg { flex: 1 1 300px; }

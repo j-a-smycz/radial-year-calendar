@@ -91,13 +91,29 @@ const dayOfYear = (year, month, day) => Math.round((Date.UTC(year, month, day) -
 const isoOfDay = (year, index) => new Date(Date.UTC(year, 0, 1 + index)).toISOString().slice(0, 10);
 const isActiveEntry = (entry) => Boolean(entry) && entry.kind !== "no" && !entry.blank;
 
+/**
+ * The days a ring's streaks and goals count. A ring's `counts` (yes, no, zero, recorded or any) says so; failing that
+ * its `count` does; failing that every active day counts. "no" counts days recorded as no or 0 (for example dry days).
+ */
+const countedMode = (ring) => {
+  const raw = ring.counts ?? ring.count;
+  return raw === undefined || raw === null ? undefined : COUNT_ALIASES[String(raw).toLowerCase()];
+};
+const countedBy = (ring) => {
+  const mode = countedMode(ring);
+  if (mode === "yes") return (e) => Boolean(e) && !e.blank && (e.kind === undefined || e.kind === "yes");
+  if (mode === "no") return (e) => Boolean(e) && e.kind === "no";
+  if (mode === "recorded") return (e) => Boolean(e);
+  return isActiveEntry;
+};
+
 /** Streaks over the whole year for one ring: the longest run of active days, and the run ending today (or yesterday if today is unrecorded). */
-const streakInfo = (byDate, year, daysInYear, today) => {
+const streakInfo = (byDate, year, daysInYear, today, counted = isActiveEntry) => {
   let best = 0;
   let bestStart = 0;
   let run = 0;
   for (let d = 0; d < daysInYear; d++) {
-    run = isActiveEntry(byDate.get(isoOfDay(year, d))) ? run + 1 : 0;
+    run = counted(byDate.get(isoOfDay(year, d))) ? run + 1 : 0;
     if (run > best) {
       best = run;
       bestStart = d - run + 1;
@@ -107,7 +123,7 @@ const streakInfo = (byDate, year, daysInYear, today) => {
   if (today.slice(0, 4) === String(year)) {
     let d = dayOfYear(year, Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10)));
     if (!byDate.has(isoOfDay(year, d))) d--;
-    while (d >= 0 && isActiveEntry(byDate.get(isoOfDay(year, d)))) {
+    while (d >= 0 && counted(byDate.get(isoOfDay(year, d)))) {
       current++;
       d--;
     }
@@ -174,16 +190,20 @@ function noteForDate(date) {
 const tooltipOf = new WeakMap();
 
 /** Adds the delegated styled-tooltip and click-to-open listeners to a chart's svg, once it is in the wrapper. */
+function clearTooltips(container) {
+  for (const tip of tooltipOf.get(container) ?? []) tip.remove();
+  tooltipOf.delete(container);
+}
+
 function attachSvgListeners(wrapper, svg, styledTip, clickOpen) {
-  tooltipOf.get(wrapper)?.remove();
-  tooltipOf.delete(wrapper);
   if (styledTip) {
     const doc = wrapper.ownerDocument;
     const tip = doc.createElement("div");
     tip.className = "ry-tooltip";
     tip.style.display = "none";
     doc.body.appendChild(tip);
-    tooltipOf.set(wrapper, tip);
+    const container = wrapper.parentElement;
+    tooltipOf.set(container, [...(tooltipOf.get(container) ?? []), tip]);
     const showTip = (event) => {
       if (!wrapper.isConnected) { tip.remove(); return; }
       const slice = event.target.closest && event.target.closest("path");
@@ -234,8 +254,8 @@ const MONTHS_LABEL_SLOTS = 2;
 
 /**
  * Draws the months layout into the wrapper: one ring per month, January outside, each month's days spread round the
- * full circle from the start angle so day 1 of every month sits on the same radial line. Used only for a block with
- * a single ring. Streaks, weekend shading, goal arcs and zoom are not part of this layout.
+ * full circle from the start angle so day 1 of every month sits on the same radial line. A block with several rings
+ * gets one such chart per ring. Streaks, weekend shading, goal arcs and zoom are not part of this layout.
  */
 function drawMonthsLayout(wrapper, data, ring, ringCount, year, yearStart, thicknessPct) {
   const rInner = Math.max(MONTHS_MIN_INNER, R_OUTER - (MONTHS_BAND * thicknessPct) / 100);
@@ -293,6 +313,12 @@ function drawMonthsLayout(wrapper, data, ring, ringCount, year, yearStart, thick
   const heading = el("text", { x: CENTRE, y: CENTRE - 2, class: "ry-year", style: `font-size:${yearSize}px` });
   heading.textContent = String(year);
   svg.appendChild(heading);
+  if (ringCount > 1 && ring.name) {
+    // With several rings each gets its own chart, so name it above the circle.
+    const title = el("text", { x: CENTRE, y: 22, class: "ry-year", style: "font-size:18px" });
+    title.textContent = ring.name;
+    svg.appendChild(title);
+  }
   if (opt(data, "showSummary") !== false) {
     let text;
     if (ring.count) text = `${tally[ring.count]} ${ring.label ?? DEFAULT_LABELS[ring.count]}`;
@@ -350,21 +376,24 @@ function renderRadialYear(container, data) {
       label: ring.label,
       showUnrecorded: ring.showUnrecorded,
       goal: ring.goal,
+      counts: ring.counts,
     };
   });
   // The rings share the band between rInner and R_OUTER, with a small gap between them.
   const RING_GAP = 4;
   const thickness = (R_OUTER - rInner - RING_GAP * (rings.length - 1)) / rings.length;
 
+  clearTooltips(container);
   container.replaceChildren();
   const wrapper = document.createElement("div");
   wrapper.className = "radial-year";
   wrapper.tabIndex = -1;
   container.appendChild(wrapper);
 
-  // The months layout draws one habit, so a block with several rings keeps the single layout rather than hiding habits.
-  if (opt(data, "layout") === "months" && rings.length === 1) {
-    drawMonthsLayout(wrapper, data, rings[0], rings.length, year, yearStart, thicknessPct);
+  // The months layout draws one chart per ring, side by side (or stacked when narrow).
+  if (opt(data, "layout") === "months") {
+    if (rings.length > 1) wrapper.classList.add("ry-multi");
+    for (const ring of rings) drawMonthsLayout(wrapper, data, ring, rings.length, year, yearStart, thicknessPct);
     return;
   }
 
@@ -400,6 +429,7 @@ function renderRadialYear(container, data) {
     const step = (Math.PI * 2) / (count + gapSlots);
     const slot = (i) => i + gapSlots / 2;
 
+    clearTooltips(container);
     wrapper.replaceChildren();
     const styledTip = opt(data, "styledTooltip") === true;
     const clickOpen = opt(data, "clickToOpenNote") === true;
@@ -409,7 +439,7 @@ function renderRadialYear(container, data) {
     // Per ring: days by kind of entry (active is every recorded day except "no" and 0), and past days with nothing recorded.
     const tally = rings.map(() => ({ yes: 0, no: 0, active: 0, recorded: 0, unrecorded: 0 }));
     const today = new Date().toLocaleDateString("en-CA");
-    const streaks = opt(data, "highlightStreaks") ? rings.map((ring) => streakInfo(ring.byDate, year, daysInYear, today)) : null;
+    const streaks = opt(data, "highlightStreaks") ? rings.map((ring) => streakInfo(ring.byDate, year, daysInYear, today, countedBy(ring))) : null;
     const shadeWeekends = Boolean(opt(data, "shadeWeekends"));
     const goalOn = Boolean(opt(data, "goalEnabled"));
     for (let i = 0; i < count; i++) {
@@ -457,8 +487,9 @@ function renderRadialYear(container, data) {
         const arcStart = yearStart + slot(i - 6) * step + GAP;
         rings.forEach((ring, r) => {
           const target = goalTarget(ring, data);
+          const counted = countedBy(ring);
           let active = 0;
-          for (let k = 0; k < 7; k++) if (isActiveEntry(ring.byDate.get(isoOfDay(year, weekStart + k)))) active++;
+          for (let k = 0; k < 7; k++) if (counted(ring.byDate.get(isoOfDay(year, weekStart + k)))) active++;
           if (active >= target) return;
           // Ring 0 sits at R_OUTER+1 (not +2) so it stays clear of the month ticks, which start at R_OUTER+2; other rings use the gap above them.
           const radius = R_OUTER - r * (thickness + RING_GAP) + (r === 0 ? 1 : 2);
@@ -664,6 +695,7 @@ async function blockToData(app, config) {
     const words = Object.fromEntries(Object.entries(def.words ?? {}).map(([word, value]) => [word.toLowerCase(), value]));
     const statuses = new Set(Object.keys(def.statuses ?? {}).map((name) => name.toLowerCase()));
     const count = def.count !== undefined ? COUNT_ALIASES[String(def.count).toLowerCase()] : def.label !== undefined ? "recorded" : undefined;
+    if (def.counts !== undefined && !COUNT_ALIASES[String(def.counts).toLowerCase()]) throw new Error(`ring "${def.name ?? def.field}": counts must be yes, no, zero, recorded or any`);
     if (def.count !== undefined && !count) throw new Error(`ring "${def.name ?? def.field}": count must be yes, no, zero, recorded or any`);
 
     // What each day holds: a status, a yes, a recorded no, or (for numbers) a value. Blank or unreadable stays unrecorded.
@@ -715,7 +747,7 @@ async function blockToData(app, config) {
     }
     return {
       name: def.name, type, entries, colors, intensityScaleEnd: max, count, label: def.label,
-      showUnrecorded: def.showUnrecorded === true, goal: def.goal,
+      showUnrecorded: def.showUnrecorded === true, goal: def.goal, counts: def.counts,
     };
   });
   return {
