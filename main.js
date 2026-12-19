@@ -739,7 +739,8 @@ async function blockToData(app, config) {
     const no = wordList(def.no, DEFAULT_NO);
     const words = Object.fromEntries(Object.entries(def.words ?? {}).map(([word, value]) => [word.toLowerCase(), value]));
     const statuses = new Set(Object.keys(def.statuses ?? {}).map((name) => name.toLowerCase()));
-    const count = def.count !== undefined ? COUNT_ALIASES[String(def.count).toLowerCase()] : def.label !== undefined ? "recorded" : undefined;
+    // A `label` alone counts recorded days, or the no days on an avoided habit (so "dry days" counts dry days).
+    const count = def.count !== undefined ? COUNT_ALIASES[String(def.count).toLowerCase()] : def.label !== undefined ? (aimOf(def.aim) === "no" ? "no" : "recorded") : undefined;
     const aim = aimOf(def.aim);
     if (!aim) throw new Error(`ring "${def.name ?? def.field}": aim must be yes or no`);
     if (aim === "no" && def.goal !== undefined) throw new Error(`ring "${def.name ?? def.field}": an aim: no ring uses limit (most slips a week), not goal`);

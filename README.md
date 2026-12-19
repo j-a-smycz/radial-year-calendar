@@ -8,6 +8,21 @@ It takes the same data shape as [Heatmap Calendar](https://github.com/Richardsl/
 
 ## How it looks
 
+<p align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/two-rings-dark.svg"><img alt="A year as two concentric rings: drinking on the outside, exercise on the inside" src="docs/images/two-rings-light.svg" width="460"></picture>
+</p>
+
+The chart above has two rings, drinking on the outside and exercise inside. The rest of this page shows how to draw it. All the pictures here use made-up data.
+
+| | |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/yes-ring-dark.svg"><img alt="A single ring for a habit you build, exercise, with red arcs on weeks that missed the goal" src="docs/images/yes-ring-light.svg" width="340"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/no-ring-dark.svg"><img alt="A single ring for a habit you avoid, drinking, with red arcs on weeks with more than two drinking days" src="docs/images/no-ring-light.svg" width="340"></picture> |
+| **A habit you build.** Exercise on one ring, with a goal of 3 days a week. The red arcs mark finished weeks that missed it. | **A habit you avoid.** Drinking on one ring with `aim: no`, from green (none) to red (a lot), and at most 2 drinking days a week. The red arcs mark weeks over that. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/zoom-padded-dark.svg"><img alt="June zoomed in, with the days either side dimmed and weekends marked" src="docs/images/zoom-padded-light.svg" width="340"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/zoom-month-dark.svg"><img alt="August zoomed in, with weekends marked" src="docs/images/zoom-month-light.svg" width="340"></picture> |
+| **Zoomed into a month, with padding.** Click a month label. Days from the neighbouring months are dimmed (`zoomPadding: 7`) and weekends are marked. | **Zoomed into a month.** The same view with no padding, for a habit you avoid. |
+
+What you get:
+
 - January starts at the top (or the right, bottom or left, with the start position setting); days run clockwise.
 - Each month has a tick mark and a label.
 - Days with no entry are drawn as faint grey slices.
@@ -47,19 +62,10 @@ From there you can add more rings, numbers, colours and centre counts: see [The 
 
 ## Installation
 
-### With BRAT
+The plugin is not in the Obsidian community plugin list yet, so for now install it by hand:
 
-[BRAT](https://github.com/TfTHacker/obsidian42-brat) installs plugins straight from GitHub and updates them for you. This works once a release exists.
-
-1. Install and enable **Obsidian42 - BRAT** from Settings → Community plugins.
-2. Run the command **BRAT: Add a beta plugin for testing** (or use BRAT's settings).
-3. Paste `j-a-smycz/radial-year-calendar` and confirm.
-4. Enable **Radial Year Calendar** in Settings → Community plugins.
-
-### Manually
-
-1. In your vault, create the folder `.obsidian/plugins/radial-year-calendar/`.
-2. Copy `main.js`, `manifest.json` and `styles.css` into it.
+1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/j-a-smycz/radial-year-calendar/releases/latest).
+2. In your vault, create the folder `.obsidian/plugins/radial-year-calendar/` and copy the three files into it.
 3. In Obsidian, go to Settings → Community plugins, reload the plugin list, and enable **Radial Year Calendar**.
 
 `.obsidian` is hidden in Finder. On macOS press `Cmd+Shift+.` to show hidden folders.
@@ -272,7 +278,7 @@ Replace `renderHeatmapCalendar(this.container, calendarData)` with `renderRadial
 | `noLook` | How a day recorded as "no" looks on a boolean ring: `blank` (the default), `darker`, `desaturated` or `both`. Overrides the setting of the same name. |
 | `noColour` | A colour for a recorded "no", used whatever `noLook` says. |
 | `statuses` | Words that get their own colour, for example `{ sick: amber }`. |
-| `label`, `count` | The centre text: `count` is `yes`, `no` (or `zero`), or `recorded` (or `any`, meaning every recorded day, statuses included), and `label` is the words after the number, such as "dry days". A `label` alone counts recorded days. |
+| `label`, `count` | The centre text: `count` is `yes`, `no` (or `zero`), or `recorded` (or `any`, meaning every recorded day, statuses included), and `label` is the words after the number, such as "dry days". A `label` alone counts recorded days, or the no days on an `aim: no` ring. |
 | `showUnrecorded` | Add "· N unrecorded" (past days with nothing recorded) to the ring's centre line. |
 | `aim` | `yes` (the default) for a habit you build, or `no` for one you avoid. With `no`, a recorded no or 0 is the good day. See [Tracking things you do and things you avoid](#tracking-things-you-do-and-things-you-avoid). |
 | `goal` | `aim: yes` rings: the least good days a week, used when goal arcs are on. Overrides the "Goal: days per week" setting for this ring. |
