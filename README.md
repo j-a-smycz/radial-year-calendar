@@ -230,7 +230,7 @@ When padding is on, a small gap (`zoomGap`, default 3 segments) is left at the t
 
 ### Tooltip and opening notes
 
-Turn on **Styled tooltip** to replace the browser's slow hover tooltip with an instant one showing the date, the ring name and the day's value. Turn on **Click a day to open its note** to open the matching daily note in a new tab when you click a slice. A day with no note does nothing: the plugin never creates notes. In a `radial-year` block the note is found for you. In DataviewJS, an entry with a `path` opens that note; an entry without one opens the first note in the vault whose name starts with the day's date (for example `2026-05-01-Fri`), preferring a note named exactly the date. On a touch screen a tap opens the note if click to open is on and the day has a note; otherwise it shows the tooltip.
+Turn on **Styled tooltip** to replace the browser's slow hover tooltip with an instant one showing the date, the ring name and the day's value. Turn on **Click a day to open its note** to open the matching daily note in a new tab when you click a slice. A day with no note does nothing: the plugin never creates notes. In a `radial-year` block the note is found for you. In DataviewJS, an entry with a `path` opens that note; an entry without one opens the note named exactly the day's date, or the date followed by a weekday (for example `2026-05-01-Fri` or `2026-05-01 Friday`). Other notes that merely start with the date, such as `2026-08-22 - Moon`, are never opened. For any other naming, give each entry a `path`, for example `path: page.file.path`. On a touch screen a tap opens the note if click to open is on and the day has a note; otherwise it shows the tooltip.
 
 ### Streaks, weekends and goals
 

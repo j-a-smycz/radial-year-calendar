@@ -201,10 +201,17 @@ function tagSlice(path, iso, ring, entry, styledTip, clickOpen, openByDate) {
   }
 }
 
-/** The note for a date when a chart gives no paths: a note named exactly the date, else one whose name starts with it. */
+const WEEKDAY_WORDS = "mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday";
+
+/**
+ * The note for a date when a chart gives no paths: a note named exactly the date, or the date followed by a weekday
+ * (2026-05-01-Fri, "2026-05-01 Friday"). Other notes that merely start with the date, such as "2026-08-22 - Moon", are
+ * not daily notes, so they are never opened.
+ */
 function noteForDate(date) {
   const files = appRef.vault.getMarkdownFiles();
-  return files.find((f) => f.basename === date) ?? files.find((f) => f.basename.startsWith(date));
+  const weekday = new RegExp(`^${date}[-_ ]+(${WEEKDAY_WORDS})$`, "i");
+  return files.find((f) => f.basename === date) ?? files.find((f) => weekday.test(f.basename));
 }
 
 // The styled tooltip of each wrapper, kept on the page body so no ancestor of the chart can clip or offset it.
