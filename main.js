@@ -707,7 +707,7 @@ async function inlineFields(app, file) {
 
 /**
  * Turns the parsed YAML of a `radial-year` block into the data renderRadialYear expects, reading each daily
- * note's frontmatter. See docs/code-block-design.md for the full design.
+ * note's frontmatter or inline fields. The options are listed in the README.
  */
 const sourceFolder = (config) => String(config.source ?? "").replace(/^\/+|\/+$/g, "");
 
