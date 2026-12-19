@@ -8,14 +8,15 @@ It takes the same data shape as [Heatmap Calendar](https://github.com/Richardsl/
 
 ## How it looks
 
-- January starts at the top; days run clockwise.
+- January starts at the top (or the right, bottom or left, with the start position setting); days run clockwise.
 - Each month has a tick mark and a label.
 - Days with no entry are drawn as faint grey slices.
 - A dot marks today (current year only).
 - The centre shows the year and a count for each ring, such as the number of days logged.
-- Hovering a slice shows its date and value (browser tooltip).
+- Hovering a slice shows its date and value, in the browser's tooltip or an instant styled one (a setting). Clicking a slice can open that day's note in a new tab.
 - Click a month label to zoom into that month, optionally with some of the neighbouring days dimmed either side.
-- Several habits can be drawn at once as concentric rings, each read as yes/blank, numbers or ready-made colours.
+- Several habits can be drawn at once as concentric rings, each read as yes/blank, numbers or ready-made colours. A ring can track something you do (reading) or something you avoid (drinking).
+- Optional extras: highlight streaks, shade weekends, mark weeks that miss a goal, and draw one ring per month instead.
 - Colours follow Obsidian's theme variables, so it works in light and dark mode.
 
 ## Quick start
@@ -76,7 +77,7 @@ There are two ways to draw a calendar: the `radial-year` code block (no other pl
 | Where the data comes from | One field per ring, read from the notes in a folder: frontmatter or inline `Key:: value`, with the date from the filename or a frontmatter field | Anything you can code: any Dataview query, tasks, tags, several folders, computed or combined values |
 | Colours | A colour, a list, or a gradient such as `green-orange-red`, with optional positions (`at`), plus a colour for each status | Any colour for any key you define: your own ramps, a fixed colour for one special value, discrete steps as well as gradients |
 | Reading values | Built in: `yes` and `no` word lists, `words` to turn text into numbers, `max`, `statuses` | You decide in your own code |
-| Days recorded as "no" | Blank, darker, desaturated or both (`noLook`), or your own `noColour` | Always left blank on boolean rings |
+| Days recorded as "no" | Blank, darker, desaturated or both (`noLook`), or your own `noColour`; in the ring colour on an `aim: no` ring | Blank on boolean rings, or in the ring colour on an `aim: no` ring |
 | Hover text | The field's value | Anything you put in `content` |
 | Sharing a note | Self-contained and readable, so easy to copy as a template | Works, but the logic is code that others must understand |
 | Moving from Heatmap Calendar | No | Yes, by changing one function name |
@@ -172,7 +173,7 @@ Things to know:
 - A status day (such as sick or recovery) is neither good nor a slip, on either kind of ring. It breaks a streak, does not count towards a `goal`, and does not count against a `limit`.
 - `goal` belongs to `aim: yes` rings and `limit` to `aim: no` rings. A block that mixes them shows an error that says so. Goal arcs need the **Goal arcs** setting on for both. An `aim: no` ring with no `limit` gets no goal arcs.
 - The "Goal: days per week" setting is the default `goal` for yes rings only.
-- In DataviewJS, put `aim: "no"` (and `limit`, `slipColour`) on the ring object, next to `name` and `entries`.
+- In DataviewJS, put `aim: "no"` (and `limit`, `slipColour`) on the ring object, next to `name` and `entries`, for example `{ name: "Smoking", type: "boolean", aim: "no", limit: 1, entries: smoking }`. On a boolean ring, entries with a `value` of `no` are the good days and `yes` are slips.
 
 ### Using DataviewJS
 
@@ -233,7 +234,7 @@ Turn on **Styled tooltip** to replace the browser's slow hover tooltip with an i
 
 ### Streaks, weekends and goals
 
-- **Highlight streaks** outlines the longest run of consecutive active days in each ring and adds a "streak N, best M" line to the centre. The current streak is the run ending today (or yesterday, if today is not logged yet). On an `aim: yes` ring a day recorded as "no" or 0 breaks a run; on an `aim: no` ring those are the days that build it (see [Tracking things you do and things you avoid](#tracking-things-you-do-and-things-you-avoid)). Streaks always cover the whole year, even when zoomed.
+- **Highlight streaks** outlines the longest run of consecutive good days in each ring and adds a "streak N, best M" line to the centre. The current streak is the run ending today (or yesterday, if today is not logged yet). On an `aim: yes` ring a day recorded as "no" or 0 breaks a run; on an `aim: no` ring those are the days that build it (see [Tracking things you do and things you avoid](#tracking-things-you-do-and-things-you-avoid)). Streaks always cover the whole year, even when zoomed.
 - **Shade weekends** draws a thin strip just inside the ring over every Saturday and Sunday.
 - **Goal arcs** marks, with a thin red arc just outside the ring, each complete week (Monday to Sunday, already finished) that misses the ring's goal: fewer good days than its `goal` on an `aim: yes` ring (the "Goal: days per week" setting is the default), or more slip days than its `limit` on an `aim: no` ring. Partial weeks at the ends of the year and the current week are not marked.
 
@@ -327,6 +328,7 @@ Each entry is an object:
 | `value` | no | The raw value for a ring with a `type` of `"boolean"` or `"number"` (see below). |
 | `intensity` | no | A number choosing a colour within the ramp. Higher means later in the ramp. Ignored if the ramp has one colour. |
 | `content` | no | Text for the hover tooltip. Without it the tooltip shows just the date. |
+| `path` | no | The path of the day's note, for click to open. Without it a click opens the note whose name starts with the date. |
 
 ### Colour ramps
 
@@ -345,7 +347,7 @@ A calendar has one ring by default: the `entries` you pass at the top level, as 
 | `type` | Entries carry | Result |
 | --- | --- | --- |
 | `"colour"` (default) | `color` and/or `intensity`, as above | Drawn with that colour. |
-| `"boolean"` | `value`: `yes`, `true`, `y`, `1` or `x` | Drawn in the ring's colour. `no`, `false`, `0` or blank are left empty. An entry with a `color` is always drawn, so a status such as "sick" can have its own colour. |
+| `"boolean"` | `value`: `yes`, `true`, `y`, `1` or `x` | Drawn in the ring's colour. `no`, `false` and `0` are recorded but drawn blank, and a blank value is an unrecorded day. With `aim: "no"` a `no` is drawn in the ring colour and a `yes` as a slip. An entry with a `color` is always drawn, so a status such as "sick" can have its own colour. |
 | `"number"` | `value`: a number | Picks a colour along the ramp, scaled by `intensityScaleEnd` (the value that maps to the last colour). |
 
 ```js
@@ -365,7 +367,7 @@ Rings share the space of a single ring, so each gets thinner as you add more; tw
 - **"Radial Year Calendar plugin is not enabled"** (or `renderRadialYear is not defined`): enable the plugin in Settings → Community plugins.
 - **Nothing is drawn, and no error:** check that Dataview's JavaScript queries are enabled, and that your `date` strings really are `YYYY-MM-DD`.
 - **Every slice is grey:** the dates don't fall in `year`, or the `entries` array is empty.
-- **A `"boolean"` ring is empty:** its entries need a `value` of `yes`, `true`, `y`, `1` or `x`. Blank, `no`, `false` and `0` are deliberately left empty. Check the field name matches your note (Dataview lower-cases inline field names, so `Physical::` is `page.physical`).
+- **A `"boolean"` ring is empty:** its entries need a `value` of `yes`, `true`, `y`, `1` or `x`. Blank, `no`, `false` and `0` are deliberately drawn blank. Check the field name matches your note (Dataview lower-cases inline field names, so `Physical::` is `page.physical`).
 - **A `"number"` ring is all one colour:** set `intensityScaleEnd` to the largest value you expect, so the values spread along the ramp.
 - **A `radial-year` block shows an error:** the message names the problem, usually a YAML indent or a missing `rings:` list.
 - **A `radial-year` ring is empty:** check `source` is the right folder, the note names start with `YYYY-MM-DD` (or `date` names a real frontmatter field), and `field` matches the field name.
@@ -380,6 +382,8 @@ Planned after the first release:
 
 1. **Shared habit definitions.** Define a habit once and reuse it across blocks.
 2. **More rings.** Try more than three concentric rings, and per-ring settings.
+3. **Streaks and goals counted in weeks.** Count successful weeks, not days, for habits such as "3 workouts a week".
+4. **Weekly caps for number rings.** A cap on the weekly total, such as no more than 10 drinks a week.
 
 ## Development
 
