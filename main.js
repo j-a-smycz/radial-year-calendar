@@ -10,9 +10,8 @@ const DEFAULT_SETTINGS = {
   showToday: true,
   showSummary: true,
   noLook: "blank",
-  // Planned features: these are stored but not used yet.
   colours: [...DEFAULT_COLORS.default],
-  ringThickness: 80,
+  ringThickness: 100,
   startPosition: "top",
   layout: "single",
   highlightStreaks: false,
@@ -24,11 +23,20 @@ const DEFAULT_SETTINGS = {
 };
 // Current plugin settings; a calendar's own data options take priority over these.
 let settings = { ...DEFAULT_SETTINGS };
+// The Obsidian app, set when the plugin loads, for features that open notes.
+let appRef = null;
+// A calendar's own option if it set one, otherwise the plugin setting.
+const opt = (data, key) => data[key] ?? settings[key];
+// The default colour ramp: the colours setting if it is a non-empty list, otherwise the built-in ramp.
+const defaultRamp = () => (Array.isArray(settings.colours) && settings.colours.length ? settings.colours : DEFAULT_COLORS.default);
+// Angle of the first day of the year (radians; 0 is the right, angles run clockwise).
+const START_ANGLES = { top: -Math.PI / 2, right: 0, bottom: Math.PI / 2, left: Math.PI };
 
 const SIZE = 520;
 const CENTRE = SIZE / 2;
 const R_OUTER = 205;
-const R_INNER = 125;
+// Width of the ring band at the default thickness (100 percent). The outer radius stays fixed.
+const BAND_WIDTH = 80;
 const R_LABEL = R_OUTER + 20;
 const GAP = 0.004; // radians trimmed from each side of a slice
 
@@ -58,13 +66,22 @@ const FALSE_WORDS = new Set(["", "false", "no", "n", "0"]);
  *              so statuses such as "sick" or "recovery" can have their own colour.
  *   "number":  `value` becomes the intensity, scaled by intensityScaleEnd.
  * In every type a value of 0 counts as a recorded "no": still drawn, but not counted as an active day.
+ * With `aim: "no"` on a boolean ring a "no" is drawn in the ring colour and a "yes" in the `slip` colour.
  */
-const resolveEntry = (entry, type) => {
+const resolveEntry = (entry, type, aim = "yes") => {
   if (type === "boolean") {
     if (entry.color !== undefined) return entry;
     const word = String(entry.value ?? true).trim().toLowerCase();
-    if (FALSE_WORDS.has(word)) return null;
-    return TRUE_WORDS.has(word) ? entry : null;
+    // A kind set by the block parser wins; otherwise the words decide. A blank value is an unrecorded day.
+    const isNo = entry.kind !== undefined ? entry.kind === "no" : FALSE_WORDS.has(word) && word !== "";
+    const isYes = entry.kind !== undefined ? entry.kind === "yes" : TRUE_WORDS.has(word);
+    if (aim === "no") {
+      // An avoided habit: a recorded "no" is the good day, drawn in the ring colour; a "yes" is a slip, drawn in `slip`.
+      if (isNo) return { ...entry, kind: "no" };
+      return isYes ? { ...entry, color: "slip", kind: "yes" } : null;
+    }
+    if (isNo) return { ...entry, kind: "no", blank: true }; // recorded, but drawn blank
+    return isYes ? entry : null;
   }
   if (type === "number") {
     const intensity = Number(entry.value ?? entry.intensity);
@@ -75,12 +92,81 @@ const resolveEntry = (entry, type) => {
   return entry.kind === undefined && amount !== undefined && amount !== null && amount !== "" && Number(amount) === 0 ? { ...entry, kind: "no" } : entry;
 };
 
+// The colour of a slip (a recorded yes) on an `aim: no` boolean ring, unless the ring sets `slipColour`.
+const SLIP_COLOUR = "hsl(0, 55%, 55%)";
 const DEFAULT_LABELS = { yes: "yes days", no: "no days", recorded: "days logged" };
 
 const dayOfYear = (year, month, day) => Math.round((Date.UTC(year, month, day) - Date.UTC(year, 0, 1)) / 86400000);
 
+// Overlay helpers (streaks, weekend shading, goal arcs). Day indexes count from 0 on 1 January.
+const isoOfDay = (year, index) => new Date(Date.UTC(year, 0, 1 + index)).toISOString().slice(0, 10);
+const isActiveEntry = (entry) => Boolean(entry) && entry.kind !== "no" && !entry.blank;
+
+/** `aim` as "yes" (build a habit, the default) or "no" (avoid one), or null if it is neither. */
+const aimOf = (raw) => {
+  if (raw === undefined || raw === null || raw === "") return "yes";
+  const word = String(raw).trim().toLowerCase();
+  return word === "yes" || word === "true" ? "yes" : word === "no" || word === "false" ? "no" : null;
+};
+
+/**
+ * The good days of a ring, for streaks and the weekly goal. An `aim: yes` ring's good days are its active days. An
+ * `aim: no` ring's good days are the days recorded as no or 0. Status days (sick, recovery) and days with nothing
+ * recorded are never good days.
+ */
+const goodDay = (ring) => {
+  if (ring.aim === "no") return (e) => Boolean(e) && e.kind === "no";
+  // A status such as "sick" is recorded but is not a day of the habit. On a yes/no ring a coloured entry is a status.
+  return (e) => isActiveEntry(e) && e.kind !== "status" && !(ring.type === "boolean" && e.color !== undefined);
+};
+/** The days an `aim: no` ring is trying to avoid: recorded yes, or a non-zero number. Statuses are neither good nor bad. */
+const badDay = (ring) => (e) => Boolean(e) && (e.kind === undefined || e.kind === "yes") && !e.blank && !(ring.type === "boolean" && e.color !== undefined && e.color !== "slip");
+
+/** Streaks over the whole year for one ring: the longest run of active days, and the run ending today (or yesterday if today is unrecorded). */
+const streakInfo = (byDate, year, daysInYear, today, counted = isActiveEntry) => {
+  let best = 0;
+  let bestStart = 0;
+  let run = 0;
+  for (let d = 0; d < daysInYear; d++) {
+    run = counted(byDate.get(isoOfDay(year, d))) ? run + 1 : 0;
+    if (run > best) {
+      best = run;
+      bestStart = d - run + 1;
+    }
+  }
+  let current = 0;
+  if (today.slice(0, 4) === String(year)) {
+    let d = dayOfYear(year, Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10)));
+    if (!byDate.has(isoOfDay(year, d))) d--;
+    while (d >= 0 && counted(byDate.get(isoOfDay(year, d)))) {
+      current++;
+      d--;
+    }
+  }
+  return { best, bestStart, current };
+};
+
+/** An arc (stroke only) round the circle at one radius. */
+const arcPath = (a0, a1, radius) => {
+  const [x0, y0] = point(radius, a0);
+  const [x1, y1] = point(radius, a1);
+  return `M${x0} ${y0}A${radius} ${radius} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1}`;
+};
+
+const numberOrNaN = (value) => (value === undefined || value === null || value === "" ? NaN : Number(value));
+/** Days per week an `aim: yes` ring aims for at least: its own `goal` if it has one, otherwise the plugin setting. */
+const goalTarget = (ring, data) => {
+  const own = numberOrNaN(ring.goal);
+  return Number.isFinite(own) ? own : Number(opt(data, "goalDaysPerWeek"));
+};
+/** Most slips a week an `aim: no` ring allows, or null when it sets no `limit` (then it gets no goal arcs). */
+const limitOf = (ring) => {
+  const own = numberOrNaN(ring.limit);
+  return Number.isFinite(own) ? own : null;
+};
+
 const pickColour = (entry, colors, scaleEnd) => {
-  const ramp = colors[entry.color ?? "default"] ?? colors.default ?? DEFAULT_COLORS.default;
+  const ramp = colors[entry.color ?? "default"] ?? colors.default ?? defaultRamp();
   if (ramp.length === 1 || entry.intensity === undefined || entry.intensity === null) return ramp[ramp.length === 1 ? 0 : ramp.length - 1];
   const intensity = Number(entry.intensity);
   if (!Number.isFinite(intensity)) return ramp[ramp.length - 1];
@@ -91,48 +177,254 @@ const pickColour = (entry, colors, scaleEnd) => {
 // The zoomed month of each container, so redrawing a calendar in place doesn't reset it.
 const zoomMemory = new WeakMap();
 
+/** Adds the tooltip text or data attributes and the click-to-open attributes to a day's slice. */
+function tagSlice(path, iso, ring, entry, styledTip, clickOpen, openByDate) {
+  const text = entry && entry.content !== undefined ? entry.content : null;
+  if (styledTip) {
+    path.setAttribute("data-date", iso);
+    path.setAttribute("data-ring", ring.name ?? "");
+    path.setAttribute("data-text", text ?? "");
+  } else {
+    const title = el("title");
+    title.textContent = ring.name ? `${iso} · ${ring.name}${text !== null ? `: ${text}` : ""}` : text !== null ? `${iso}: ${text}` : iso;
+    path.appendChild(title);
+  }
+  if (clickOpen && entry && !entry.blank) {
+    if (entry.path) {
+      path.setAttribute("data-path", entry.path);
+      path.classList.add("ry-openable");
+    } else if (openByDate) {
+      // No path known (a DataviewJS chart): the click looks for a note whose name starts with this date.
+      path.setAttribute("data-date", iso);
+      path.classList.add("ry-openable");
+    }
+  }
+}
+
+/** The note for a date when a chart gives no paths: a note named exactly the date, else one whose name starts with it. */
+function noteForDate(date) {
+  const files = appRef.vault.getMarkdownFiles();
+  return files.find((f) => f.basename === date) ?? files.find((f) => f.basename.startsWith(date));
+}
+
+// The styled tooltip of each wrapper, kept on the page body so no ancestor of the chart can clip or offset it.
+const tooltipOf = new WeakMap();
+
+/** Adds the delegated styled-tooltip and click-to-open listeners to a chart's svg, once it is in the wrapper. */
+function clearTooltips(container) {
+  for (const tip of tooltipOf.get(container) ?? []) tip.remove();
+  tooltipOf.delete(container);
+}
+
+function attachSvgListeners(wrapper, svg, styledTip, clickOpen) {
+  if (styledTip) {
+    const doc = wrapper.ownerDocument;
+    const tip = doc.createElement("div");
+    tip.className = "ry-tooltip";
+    tip.style.display = "none";
+    doc.body.appendChild(tip);
+    const container = wrapper.parentElement;
+    tooltipOf.set(container, [...(tooltipOf.get(container) ?? []), tip]);
+    const showTip = (event) => {
+      if (!wrapper.isConnected) { tip.remove(); return; }
+      const slice = event.target.closest && event.target.closest("path");
+      if (!slice || !slice.hasAttribute("data-date")) { tip.style.display = "none"; return; }
+      const ring = slice.getAttribute("data-ring");
+      const text = slice.getAttribute("data-text");
+      tip.textContent = "";
+      tip.appendChild(document.createTextNode(slice.getAttribute("data-date")));
+      if (ring || text) {
+        tip.appendChild(document.createElement("br"));
+        tip.appendChild(document.createTextNode(ring ? `${ring}${text ? `: ${text}` : ""}` : text));
+      }
+      tip.style.display = "block";
+      const margin = 8;
+      const w = tip.offsetWidth;
+      const h = tip.offsetHeight;
+      const vw = doc.defaultView.innerWidth;
+      const vh = doc.defaultView.innerHeight;
+      let x = event.clientX + 12;
+      let y = event.clientY + 12;
+      if (x + w + margin > vw) x = event.clientX - w - 12;
+      if (y + h + margin > vh) y = event.clientY - h - 12;
+      tip.style.left = `${Math.max(margin, x)}px`;
+      tip.style.top = `${Math.max(margin, y)}px`;
+    };
+    svg.addEventListener("pointerover", showTip);
+    svg.addEventListener("pointermove", showTip);
+    svg.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+  }
+  if (clickOpen) {
+    svg.addEventListener("click", (event) => {
+      const slice = event.target.closest && event.target.closest("path");
+      if (!slice || !appRef) return;
+      const path = slice.getAttribute("data-path");
+      const date = slice.getAttribute("data-date");
+      const file = path ? appRef.vault.getAbstractFileByPath(path) : slice.classList.contains("ry-openable") && date ? noteForDate(date) : null;
+      if (file) appRef.workspace.getLeaf("tab").openFile(file);
+    });
+  }
+}
+
+// Months layout: 140 units of band for twelve rings (about 10 units each at 100 percent), and never less than this inner radius.
+const MONTHS_BAND = 140;
+const MONTHS_MIN_INNER = 50;
+const MONTHS_RING_GAP = 1.5;
+// Empty slots at the end of every ring, just before the start angle, that hold the ring's month label.
+const MONTHS_LABEL_SLOTS = 2;
+
+/**
+ * Draws the months layout into the wrapper: one ring per month, January outside, each month's days spread round the
+ * full circle from the start angle so day 1 of every month sits on the same radial line. A block with several rings
+ * gets one such chart per ring. Streaks, weekend shading, goal arcs and zoom are not part of this layout.
+ */
+function drawMonthsLayout(wrapper, data, ring, ringCount, year, yearStart, thicknessPct) {
+  const rInner = Math.max(MONTHS_MIN_INNER, R_OUTER - (MONTHS_BAND * thicknessPct) / 100);
+  const thickness = (R_OUTER - rInner - MONTHS_RING_GAP * 11) / 12;
+  const styledTip = opt(data, "styledTooltip") === true;
+  const clickOpen = opt(data, "clickToOpenNote") === true;
+  const svg = el("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img", "aria-label": `${year} radial calendar` });
+  const today = new Date().toLocaleDateString("en-CA");
+  const tally = { yes: 0, no: 0, active: 0, recorded: 0, unrecorded: 0 };
+  let todayDot = null;
+
+  for (let m = 0; m < 12; m++) {
+    const days = new Date(Date.UTC(year, m + 1, 0)).getUTCDate();
+    const step = (Math.PI * 2) / (days + MONTHS_LABEL_SLOTS);
+    const rOuter = R_OUTER - m * (thickness + MONTHS_RING_GAP);
+    const rIn = rOuter - thickness;
+    for (let d = 1; d <= days; d++) {
+      const iso = new Date(Date.UTC(year, m, d)).toISOString().slice(0, 10);
+      const entry = ring.byDate.get(iso);
+      const a0 = yearStart + (d - 1) * step + GAP;
+      const a1 = yearStart + d * step - GAP;
+      const path = el("path", { d: slicePath(a0, a1, rOuter, rIn), class: entry && !entry.blank ? "ry-slice" : "ry-empty" });
+      if (entry) {
+        tally.recorded++;
+        if (entry.kind === "no") tally.no++;
+        else {
+          tally.active++;
+          if (entry.kind === undefined || entry.kind === "yes") tally.yes++;
+        }
+      } else if (iso <= today) tally.unrecorded++;
+      if (entry && !entry.blank) path.setAttribute("fill", pickColour(entry, ring.colors, ring.scaleEnd));
+      tagSlice(path, iso, ring, entry, styledTip, clickOpen, data.pathsKnown !== true);
+      svg.appendChild(path);
+      // Today's dot sits at the middle of the slice (the only place that cannot touch the next ring), small enough to stay inside it.
+      if (iso === today && opt(data, "showToday") !== false) {
+        const [dx, dy] = point((rOuter + rIn) / 2, yearStart + (d - 0.5) * step);
+        todayDot = el("circle", { cx: dx, cy: dy, r: Math.min(3, thickness / 3), class: "ry-today ry-today-ring" });
+      }
+    }
+    // The label goes in the empty wedge before the start angle, so it never overlaps a slice, and is turned to run along the arc.
+    const mid = yearStart - (MONTHS_LABEL_SLOTS / 2) * step;
+    const [lx, ly] = point((rOuter + rIn) / 2, mid);
+    let deg = (((mid * 180) / Math.PI + 90) % 360 + 360) % 360;
+    if (deg > 90 && deg < 270) deg += 180;
+    const label = el("text", { x: lx, y: ly, class: "ry-ringlabel", transform: `rotate(${deg} ${lx} ${ly})` });
+    label.textContent = MONTHS[m];
+    svg.appendChild(label);
+  }
+  if (todayDot) svg.appendChild(todayDot);
+
+  // The centre is a circle of radius rInner (50 to 65 units). The year shrinks with it, and the summary line is
+  // shrunk (to 9 units) and then dropped if its estimated corners would poke outside the circle, so it never overlaps a ring.
+  const fit = rInner - 3;
+  const yearSize = fit >= 60 ? 26 : 20;
+  const heading = el("text", { x: CENTRE, y: CENTRE - 2, class: "ry-year", style: `font-size:${yearSize}px` });
+  heading.textContent = String(year);
+  svg.appendChild(heading);
+  if (ringCount > 1 && ring.name) {
+    // With several rings each gets its own chart, so name it above the circle.
+    const title = el("text", { x: CENTRE, y: 22, class: "ry-year", style: "font-size:18px" });
+    title.textContent = ring.name;
+    svg.appendChild(title);
+  }
+  if (opt(data, "showSummary") !== false) {
+    let text;
+    if (ring.count) text = `${tally[ring.count]} ${ring.label ?? DEFAULT_LABELS[ring.count]}`;
+    else text = ringCount > 1 && ring.name ? `${ring.name}: ${tally.active} days` : `${tally.active} days logged`;
+    if (ring.showUnrecorded) text += ` · ${tally.unrecorded} unrecorded`;
+    for (let size = 12; size >= 9; size--) {
+      const halfWidth = (text.length * size * 0.55) / 2;
+      const bottom = 4 + size; // text baseline below the centre, a close bound for the glyph bottoms
+      if (Math.hypot(halfWidth, bottom) <= fit) {
+        const sub = el("text", { x: CENTRE, y: CENTRE + 4 + size, class: "ry-sub", style: `font-size:${size}px` });
+        sub.textContent = text;
+        svg.appendChild(sub);
+        break;
+      }
+    }
+  }
+  wrapper.appendChild(svg);
+  attachSvgListeners(wrapper, svg, styledTip, clickOpen);
+}
+
 /**
  * renderRadialYear(container, data)
  * data: { year, entries: [{ date: "YYYY-MM-DD", color?, intensity?, value?, content? }],
  *         colors?: { name: [css colours] }, intensityScaleEnd?, showToday?, showSummary?, zoomPadding?, zoomGap?,
  *         rings?: [{ name?, type?: "colour" | "boolean" | "number", entries, colors?, intensityScaleEnd?,
- *                    count?: "yes" | "no" | "recorded", label?, showUnrecorded? }] }
+ *                    count?: "yes" | "no" | "recorded", label?, showUnrecorded?, aim?: "yes" | "no", goal?, limit?, slipColour? }] }
  * An entry may carry kind: "yes" | "no" | "status", which `count` uses (no kind counts as "yes").
  * The single-ring shape is the same as Heatmap Calendar's renderHeatmapCalendar. With `rings`, each ring is drawn
  * as a concentric ring, the first on the outside, and the top-level entries are ignored.
  */
 function renderRadialYear(container, data) {
   const year = Number(data.year) || new Date().getFullYear();
-  const yearStart = -Math.PI / 2;
+  const yearStart = START_ANGLES[opt(data, "startPosition")] ?? START_ANGLES.top;
+  // Ring thickness as a percentage of the default, clamped to 50 to 150. Non-numbers use the default.
+  const rawThickness = opt(data, "ringThickness");
+  const thicknessNumber = rawThickness === "" || rawThickness === null ? NaN : Number(rawThickness);
+  const thicknessPct = Number.isFinite(thicknessNumber) ? Math.min(150, Math.max(50, thicknessNumber)) : DEFAULT_SETTINGS.ringThickness;
+  const rInner = R_OUTER - (BAND_WIDTH * thicknessPct) / 100;
   const daysInYear = dayOfYear(year, 12, 1);
-  const padding = Math.max(0, Math.floor(Number(data.zoomPadding ?? settings.zoomPadding)) || 0);
-  const zoomGap = Math.max(0, Math.floor(Number(data.zoomGap ?? settings.zoomGap)) || 0);
+  const padding = Math.max(0, Math.floor(Number(opt(data, "zoomPadding"))) || 0);
+  const zoomGap = Math.max(0, Math.floor(Number(opt(data, "zoomGap"))) || 0);
 
   const rings = (Array.isArray(data.rings) && data.rings.length ? data.rings : [data]).map((ring) => {
+    const aim = aimOf(ring.aim) ?? "yes";
     const byDate = new Map();
     for (const raw of ring.entries ?? []) {
-      const entry = raw && raw.date ? resolveEntry(raw, ring.type) : null;
+      const entry = raw && raw.date ? resolveEntry(raw, ring.type, aim) : null;
       if (entry) byDate.set(String(entry.date).slice(0, 10), entry);
     }
     return {
       name: ring.name,
       byDate,
-      colors: { ...DEFAULT_COLORS, ...(data.colors ?? {}), ...(ring === data ? {} : ring.colors ?? {}) },
+      colors: {
+        ...DEFAULT_COLORS, default: defaultRamp(),
+        ...(aim === "no" ? { slip: [ring.slipColour ?? SLIP_COLOUR] } : {}),
+        ...(data.colors ?? {}), ...(ring === data ? {} : ring.colors ?? {}),
+      },
       scaleEnd: ring.intensityScaleEnd ?? data.intensityScaleEnd,
-      count: ring.count,
+      // An avoided habit counts its no days in the centre unless the ring says otherwise.
+      count: ring.count ?? (aim === "no" && ring.label === undefined ? "no" : undefined),
       label: ring.label,
       showUnrecorded: ring.showUnrecorded,
+      aim,
+      type: ring.type,
+      goal: ring.goal,
+      limit: ring.limit,
     };
   });
-  // The rings share the band between R_INNER and R_OUTER, with a small gap between them.
+  // The rings share the band between rInner and R_OUTER, with a small gap between them.
   const RING_GAP = 4;
-  const thickness = (R_OUTER - R_INNER - RING_GAP * (rings.length - 1)) / rings.length;
+  const thickness = (R_OUTER - rInner - RING_GAP * (rings.length - 1)) / rings.length;
 
+  clearTooltips(container);
   container.replaceChildren();
   const wrapper = document.createElement("div");
   wrapper.className = "radial-year";
   wrapper.tabIndex = -1;
   container.appendChild(wrapper);
+
+  // The months layout draws one chart per ring, side by side (or stacked when narrow).
+  if (opt(data, "layout") === "months") {
+    if (rings.length > 1) wrapper.classList.add("ry-multi");
+    for (const ring of rings) drawMonthsLayout(wrapper, data, ring, rings.length, year, yearStart, thicknessPct);
+    return;
+  }
 
   let zoomed = zoomMemory.get(container) ?? null; // month index (0-11) while zoomed, otherwise null
 
@@ -166,13 +458,19 @@ function renderRadialYear(container, data) {
     const step = (Math.PI * 2) / (count + gapSlots);
     const slot = (i) => i + gapSlots / 2;
 
+    clearTooltips(container);
     wrapper.replaceChildren();
+    const styledTip = opt(data, "styledTooltip") === true;
+    const clickOpen = opt(data, "clickToOpenNote") === true;
     const label = zoomed === null ? `${year} radial calendar` : `${MONTHS[zoomed]} ${year} radial calendar`;
     const svg = el("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img", "aria-label": label });
 
     // Per ring: days by kind of entry (active is every recorded day except "no" and 0), and past days with nothing recorded.
     const tally = rings.map(() => ({ yes: 0, no: 0, active: 0, recorded: 0, unrecorded: 0 }));
     const today = new Date().toLocaleDateString("en-CA");
+    const streaks = opt(data, "highlightStreaks") ? rings.map((ring) => streakInfo(ring.byDate, year, daysInYear, today, goodDay(ring))) : null;
+    const shadeWeekends = Boolean(opt(data, "shadeWeekends"));
+    const goalOn = Boolean(opt(data, "goalEnabled"));
     for (let i = 0; i < count; i++) {
       const date = new Date(Date.UTC(year, 0, 1 + first + i));
       const iso = date.toISOString().slice(0, 10);
@@ -201,12 +499,41 @@ function renderRadialYear(container, data) {
         if (entry && !entry.blank) {
           path.setAttribute("fill", pickColour(entry, ring.colors, ring.scaleEnd));
         }
-        const title = el("title");
-        const text = entry && entry.content !== undefined ? entry.content : null;
-        title.textContent = ring.name ? `${iso} · ${ring.name}${text !== null ? `: ${text}` : ""}` : text !== null ? `${iso}: ${text}` : iso;
-        path.appendChild(title);
+        if (streaks && streaks[r].best > 0 && first + i >= streaks[r].bestStart && first + i < streaks[r].bestStart + streaks[r].best) {
+          path.classList.add("ry-streak");
+        }
+        tagSlice(path, iso, ring, entry, styledTip, clickOpen, data.pathsKnown !== true);
         svg.appendChild(path);
       });
+
+      // Weekend strip: 4 units wide at rInner-5..rInner-1, inside the ring band and outside the today dot (which reaches rInner-6).
+      if (shadeWeekends && (date.getUTCDay() === 0 || date.getUTCDay() === 6)) {
+        svg.appendChild(el("path", { d: slicePath(a0, a1, rInner - 1, rInner - 5), class: outside ? "ry-weekend ry-pad" : "ry-weekend" }));
+      }
+      // Goal arcs, drawn on each Sunday for a week that is fully visible, inside the year and over (Sunday before today).
+      if (goalOn && date.getUTCDay() === 0 && i >= 6 && iso < today) {
+        const weekStart = first + i - 6;
+        const arcStart = yearStart + slot(i - 6) * step + GAP;
+        rings.forEach((ring, r) => {
+          let missed;
+          if (ring.aim === "no") {
+            const limit = limitOf(ring);
+            if (limit === null) return;
+            let slips = 0;
+            for (let k = 0; k < 7; k++) if (badDay(ring)(ring.byDate.get(isoOfDay(year, weekStart + k)))) slips++;
+            missed = slips > limit;
+          } else {
+            const target = goalTarget(ring, data);
+            let good = 0;
+            for (let k = 0; k < 7; k++) if (goodDay(ring)(ring.byDate.get(isoOfDay(year, weekStart + k)))) good++;
+            missed = good < target;
+          }
+          if (!missed) return;
+          // Ring 0 sits at R_OUTER+1 (not +2) so it stays clear of the month ticks, which start at R_OUTER+2; other rings use the gap above them.
+          const radius = R_OUTER - r * (thickness + RING_GAP) + (r === 0 ? 1 : 2);
+          svg.appendChild(el("path", { d: arcPath(arcStart, a1, radius), class: outside ? "ry-goal-miss ry-pad" : "ry-goal-miss" }));
+        });
+      }
 
       if (zoomed !== null) {
         const [nx, ny] = point(R_LABEL, yearStart + slot(i + 0.5) * step);
@@ -232,12 +559,12 @@ function renderRadialYear(container, data) {
       }
     }
 
-    if ((data.showToday ?? settings.showToday) !== false) {
+    if (opt(data, "showToday") !== false) {
       const now = new Date();
       if (now.getFullYear() === year) {
         const i = dayOfYear(year, now.getMonth(), now.getDate()) - first;
         if (i >= 0 && i < count) {
-          const [dx, dy] = point(R_INNER - 10, yearStart + slot(i + 0.5) * step);
+          const [dx, dy] = point(rInner - 10, yearStart + slot(i + 0.5) * step);
           svg.appendChild(el("circle", { cx: dx, cy: dy, r: 4, class: "ry-today" }));
         }
       }
@@ -247,7 +574,7 @@ function renderRadialYear(container, data) {
     heading.textContent = zoomed === null ? String(year) : MONTHS[zoomed];
     svg.appendChild(heading);
     if (zoomed !== null) heading.addEventListener("click", () => setZoom(null));
-    if ((data.showSummary ?? settings.showSummary) !== false) {
+    if (opt(data, "showSummary") !== false) {
       // One line per ring. With a `count`: "N label". Otherwise "N days logged", prefixed with the ring's name when there are several.
       rings.forEach((ring, r) => {
         const sub = el("text", { x: CENTRE, y: CENTRE + 20 + r * 16, class: "ry-sub" });
@@ -263,7 +590,21 @@ function renderRadialYear(container, data) {
       });
     }
 
+    if (streaks) {
+      // Streak lines go below the summary lines (if shown), one per ring.
+      const startRow = opt(data, "showSummary") !== false ? rings.length : 0;
+      rings.forEach((ring, r) => {
+        const offset = 20 + (startRow + r) * 16;
+        if (offset > rInner - 14) return; // would run outside the inner circle
+        const line = el("text", { x: CENTRE, y: CENTRE + offset, class: "ry-sub" });
+        const text = `streak ${streaks[r].current}, best ${streaks[r].best}`;
+        line.textContent = rings.length > 1 && ring.name ? `${ring.name}: ${text}` : text;
+        svg.appendChild(line);
+      });
+    }
+
     wrapper.appendChild(svg);
+    attachSvgListeners(wrapper, svg, styledTip, clickOpen);
   }
 
   draw();
@@ -380,7 +721,7 @@ async function blockToData(app, config) {
     candidates.map(async ({ file, date, frontmatter }) => {
       const fields = { ...(await inlineFields(app, file)) };
       for (const [name, value] of Object.entries(frontmatter)) fields[name.toLowerCase()] = value;
-      return { date, fields };
+      return { date, fields, path: file.path };
     })
   );
 
@@ -392,25 +733,29 @@ async function blockToData(app, config) {
     const words = Object.fromEntries(Object.entries(def.words ?? {}).map(([word, value]) => [word.toLowerCase(), value]));
     const statuses = new Set(Object.keys(def.statuses ?? {}).map((name) => name.toLowerCase()));
     const count = def.count !== undefined ? COUNT_ALIASES[String(def.count).toLowerCase()] : def.label !== undefined ? "recorded" : undefined;
+    const aim = aimOf(def.aim);
+    if (!aim) throw new Error(`ring "${def.name ?? def.field}": aim must be yes or no`);
+    if (aim === "no" && def.goal !== undefined) throw new Error(`ring "${def.name ?? def.field}": an aim: no ring uses limit (most slips a week), not goal`);
+    if (aim === "yes" && def.limit !== undefined) throw new Error(`ring "${def.name ?? def.field}": limit needs aim: no; use goal for the least days a week`);
     if (def.count !== undefined && !count) throw new Error(`ring "${def.name ?? def.field}": count must be yes, no, zero, recorded or any`);
 
     // What each day holds: a status, a yes, a recorded no, or (for numbers) a value. Blank or unreadable stays unrecorded.
     const found = [];
-    for (const { date, fields } of notes) {
+    for (const { date, fields, path } of notes) {
       const value = fields[key];
       if (value === undefined || value === null || value === "") continue;
       const content = String(value).trim();
       const word = content.toLowerCase();
-      if (statuses.has(word)) found.push({ date, kind: "status", word, content });
+      if (statuses.has(word)) found.push({ path, date, kind: "status", word, content });
       else if (type === "number") {
         const number = Number(words[word] ?? value);
-        if (Number.isFinite(number)) found.push({ date, kind: number === 0 ? "no" : "yes", number, content });
-      } else if (yes.has(word)) found.push({ date, kind: "yes", content });
-      else if (no.has(word)) found.push({ date, kind: "no", content });
+        if (Number.isFinite(number)) found.push({ path, date, kind: number === 0 ? "no" : "yes", number, content });
+      } else if (yes.has(word)) found.push({ path, date, kind: "yes", content });
+      else if (no.has(word)) found.push({ path, date, kind: "no", content });
     }
 
     const max = Number(def.max) || Math.max(1, ...found.map((f) => f.number ?? 0));
-    const spec = def.colours ?? DEFAULT_COLORS.default;
+    const spec = def.colours ?? defaultRamp();
     const stops = gradientStops(spec, type === "number" ? max : 1);
     const colors = {};
     for (const [name, colour] of Object.entries(def.statuses ?? {})) colors[`status:${name.toLowerCase()}`] = [colourOf(colour)];
@@ -427,6 +772,11 @@ async function blockToData(app, config) {
     else colors.default = [].concat(spec).map(colourOf);
 
     const entries = found.map((f) => {
+      const entry = entryOf(f);
+      entry.path = f.path;
+      return entry;
+    });
+    function entryOf(f) {
       if (f.kind === "status") return { date: f.date, color: `status:${f.word}`, content: f.content, kind: "status" };
       if (type === "number") {
         if (!stops) return { date: f.date, value: f.number, content: f.content, kind: f.kind };
@@ -434,14 +784,22 @@ async function blockToData(app, config) {
         colors[`value:${clamped}`] = [hslCss(colourAt(stops, clamped))];
         return { date: f.date, color: `value:${clamped}`, value: f.number, content: f.content, kind: f.kind };
       }
+      // On an avoided habit the "no" days are the good ones: drawn in the ring colour, with a "yes" drawn as a slip.
+      if (aim === "no") return { date: f.date, content: f.content, kind: f.kind };
       return f.kind === "yes" ? { date: f.date, value: true, content: f.content, kind: "yes" } : { date: f.date, color: "no", blank: blankNo, content: f.content, kind: "no" };
-    });
+    }
     return {
       name: def.name, type, entries, colors, intensityScaleEnd: max, count, label: def.label,
-      showUnrecorded: def.showUnrecorded === true,
+      showUnrecorded: def.showUnrecorded === true, aim, goal: def.goal, limit: def.limit,
+      slipColour: def.slipColour !== undefined ? colourOf(def.slipColour) : undefined,
     };
   });
-  return { year, rings, showToday: config.showToday, showSummary: config.showSummary, zoomPadding: config.zoomPadding, zoomGap: config.zoomGap };
+  return {
+    year, rings, pathsKnown: true, showToday: config.showToday, showSummary: config.showSummary, zoomPadding: config.zoomPadding, zoomGap: config.zoomGap,
+    startPosition: config.startPosition, ringThickness: config.ringThickness, layout: config.layout,
+    styledTooltip: config.styledTooltip, clickToOpenNote: config.clickToOpenNote, highlightStreaks: config.highlightStreaks,
+    shadeWeekends: config.shadeWeekends, goalEnabled: config.goalEnabled, goalDaysPerWeek: config.goalDaysPerWeek,
+  };
 }
 
 class RadialYearSettingTab extends PluginSettingTab {
@@ -504,12 +862,6 @@ class RadialYearSettingTab extends PluginSettingTab {
         toggle.setValue(this.plugin.settings.showSummary).onChange((value) => this.plugin.updateSetting("showSummary", value))
       );
 
-    new Setting(containerEl).setName("Planned features").setHeading();
-    containerEl.createEl("p", {
-      text: "These options are saved but don't change anything yet. They're here so your choices are ready when each feature arrives (see the roadmap in the README).",
-      cls: "setting-item-description",
-    });
-
     const plugin = this.plugin;
     const toggle = (name, desc, key) =>
       new Setting(containerEl)
@@ -517,10 +869,7 @@ class RadialYearSettingTab extends PluginSettingTab {
         .setDesc(desc)
         .addToggle((t) => t.setValue(plugin.settings[key]).onChange((value) => plugin.updateSetting(key, value)));
 
-    toggle("Styled tooltip", "Replace the browser's hover tooltip with a styled one that appears instantly.", "styledTooltip");
-    toggle("Click a day to open its note", "Open the matching daily note when you click a slice.", "clickToOpenNote");
-    toggle("Highlight streaks", "Highlight runs of consecutive logged days, and show the longest and current run in the centre.", "highlightStreaks");
-    toggle("Shade weekends", "Faint shading behind weekend days to show weekly patterns.", "shadeWeekends");
+    new Setting(containerEl).setName("Appearance").setHeading();
 
     new Setting(containerEl)
       .setName("Colour ramp")
@@ -568,10 +917,17 @@ class RadialYearSettingTab extends PluginSettingTab {
           .onChange((value) => plugin.updateSetting("layout", value))
       );
 
+    new Setting(containerEl).setName("Interaction").setHeading();
+    toggle("Styled tooltip", "Replace the browser's hover tooltip with a styled one that appears instantly.", "styledTooltip");
+    toggle("Click a day to open its note", "Open the matching daily note when you click a slice.", "clickToOpenNote");
+
+    new Setting(containerEl).setName("Highlights").setHeading();
+    toggle("Highlight streaks", "Highlight runs of consecutive logged days, and show the longest and current run in the centre.", "highlightStreaks");
+    toggle("Shade weekends", "Faint shading behind weekend days to show weekly patterns.", "shadeWeekends");
     toggle("Goal arcs", "Mark periods that miss a target you set.", "goalEnabled");
     new Setting(containerEl)
       .setName("Goal: days per week")
-      .setDesc("The target used by goal arcs.")
+      .setDesc("The least days a week a yes ring should reach. Rings that avoid something use their own limit instead.")
       .addSlider((slider) =>
         slider
           .setLimits(1, 7, 1)
@@ -584,8 +940,16 @@ class RadialYearSettingTab extends PluginSettingTab {
 
 module.exports = class RadialYearCalendar extends Plugin {
   async onload() {
-    this.settings = { ...DEFAULT_SETTINGS, ...(await this.loadData()) };
+    const saved = (await this.loadData()) ?? {};
+    this.settings = { ...DEFAULT_SETTINGS, ...saved };
+    // Before settings version 1 the ring thickness slider did nothing and defaulted to 80; 100 is now the default look.
+    if (!saved.settingsVersion) {
+      if (this.settings.ringThickness === 80) this.settings.ringThickness = 100;
+      this.settings.settingsVersion = 1;
+      await this.saveData(this.settings);
+    }
     settings = this.settings;
+    appRef = this.app;
     this.addSettingTab(new RadialYearSettingTab(this.app, this));
     window.renderRadialYear = renderRadialYear;
     this.registerMarkdownCodeBlockProcessor("radial-year", async (source, el, ctx) => {
@@ -634,6 +998,7 @@ module.exports = class RadialYearCalendar extends Plugin {
     await this.saveData(this.settings);
   }
   onunload() {
+    appRef = null;
     delete window.renderRadialYear;
   }
 };

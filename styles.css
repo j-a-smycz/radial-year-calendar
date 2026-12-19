@@ -13,3 +13,29 @@
 .radial-year .ry-month.ry-clickable:hover { fill: var(--text-normal); }
 .radial-year .ry-day { fill: var(--text-muted); font-size: 11px; text-anchor: middle; dominant-baseline: middle; font-family: var(--font-interface); }
 .radial-year .ry-pad { opacity: 0.35; }
+
+.ry-tooltip {
+  position: fixed;
+  z-index: var(--layer-tooltip, 1000);
+  pointer-events: none;
+  padding: 4px 8px;
+  max-width: 260px;
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-smaller, 12px);
+}
+
+.radial-year .ry-openable {
+  cursor: pointer;
+}
+.radial-year .ry-streak { stroke: var(--text-accent); stroke-width: 1.5; }
+.radial-year .ry-weekend { fill: var(--text-muted); opacity: 0.6; }
+.radial-year .ry-weekend.ry-pad { opacity: 0.25; }
+.radial-year .ry-goal-miss { fill: none; stroke: var(--text-error); stroke-width: 2; }
+.radial-year .ry-ringlabel { fill: var(--text-muted); font-size: 7.5px; text-anchor: middle; dominant-baseline: middle; font-family: var(--font-interface); pointer-events: none; }
+.radial-year .ry-today-ring { stroke: var(--background-primary); stroke-width: 1; pointer-events: none; }
+.radial-year.ry-multi { flex-wrap: wrap; gap: 1em; }
+.radial-year.ry-multi svg { flex: 1 1 300px; }
