@@ -11,7 +11,7 @@ const DEFAULT_SETTINGS = {
   showSummary: true,
   noLook: "blank",
   colours: [...DEFAULT_COLORS.default],
-  ringThickness: 80,
+  ringThickness: 100,
   startPosition: "top",
   layout: "single",
   highlightStreaks: false,
@@ -27,13 +27,16 @@ let settings = { ...DEFAULT_SETTINGS };
 let appRef = null;
 // A calendar's own option if it set one, otherwise the plugin setting.
 const opt = (data, key) => data[key] ?? settings[key];
+// The default colour ramp: the colours setting if it is a non-empty list, otherwise the built-in ramp.
+const defaultRamp = () => (Array.isArray(settings.colours) && settings.colours.length ? settings.colours : DEFAULT_COLORS.default);
 // Angle of the first day of the year (radians; 0 is the right, angles run clockwise).
 const START_ANGLES = { top: -Math.PI / 2, right: 0, bottom: Math.PI / 2, left: Math.PI };
 
 const SIZE = 520;
 const CENTRE = SIZE / 2;
 const R_OUTER = 205;
-const R_INNER = 125;
+// Width of the ring band at the default thickness (100 percent). The outer radius stays fixed.
+const BAND_WIDTH = 80;
 const R_LABEL = R_OUTER + 20;
 const GAP = 0.004; // radians trimmed from each side of a slice
 
@@ -85,7 +88,7 @@ const DEFAULT_LABELS = { yes: "yes days", no: "no days", recorded: "days logged"
 const dayOfYear = (year, month, day) => Math.round((Date.UTC(year, month, day) - Date.UTC(year, 0, 1)) / 86400000);
 
 const pickColour = (entry, colors, scaleEnd) => {
-  const ramp = colors[entry.color ?? "default"] ?? colors.default ?? DEFAULT_COLORS.default;
+  const ramp = colors[entry.color ?? "default"] ?? colors.default ?? defaultRamp();
   if (ramp.length === 1 || entry.intensity === undefined || entry.intensity === null) return ramp[ramp.length === 1 ? 0 : ramp.length - 1];
   const intensity = Number(entry.intensity);
   if (!Number.isFinite(intensity)) return ramp[ramp.length - 1];
@@ -109,6 +112,10 @@ const zoomMemory = new WeakMap();
 function renderRadialYear(container, data) {
   const year = Number(data.year) || new Date().getFullYear();
   const yearStart = START_ANGLES[opt(data, "startPosition")] ?? START_ANGLES.top;
+  // Ring thickness as a percentage of the default, clamped to 50 to 150. Non-numbers use the default.
+  const rawThickness = opt(data, "ringThickness");
+  const thicknessPct = typeof rawThickness === "number" && Number.isFinite(rawThickness) ? Math.min(150, Math.max(50, rawThickness)) : DEFAULT_SETTINGS.ringThickness;
+  const rInner = R_OUTER - (BAND_WIDTH * thicknessPct) / 100;
   const daysInYear = dayOfYear(year, 12, 1);
   const padding = Math.max(0, Math.floor(Number(opt(data, "zoomPadding"))) || 0);
   const zoomGap = Math.max(0, Math.floor(Number(opt(data, "zoomGap"))) || 0);
@@ -122,16 +129,16 @@ function renderRadialYear(container, data) {
     return {
       name: ring.name,
       byDate,
-      colors: { ...DEFAULT_COLORS, ...(data.colors ?? {}), ...(ring === data ? {} : ring.colors ?? {}) },
+      colors: { ...DEFAULT_COLORS, default: defaultRamp(), ...(data.colors ?? {}), ...(ring === data ? {} : ring.colors ?? {}) },
       scaleEnd: ring.intensityScaleEnd ?? data.intensityScaleEnd,
       count: ring.count,
       label: ring.label,
       showUnrecorded: ring.showUnrecorded,
     };
   });
-  // The rings share the band between R_INNER and R_OUTER, with a small gap between them.
+  // The rings share the band between rInner and R_OUTER, with a small gap between them.
   const RING_GAP = 4;
-  const thickness = (R_OUTER - R_INNER - RING_GAP * (rings.length - 1)) / rings.length;
+  const thickness = (R_OUTER - rInner - RING_GAP * (rings.length - 1)) / rings.length;
 
   container.replaceChildren();
   const wrapper = document.createElement("div");
@@ -242,7 +249,7 @@ function renderRadialYear(container, data) {
       if (now.getFullYear() === year) {
         const i = dayOfYear(year, now.getMonth(), now.getDate()) - first;
         if (i >= 0 && i < count) {
-          const [dx, dy] = point(R_INNER - 10, yearStart + slot(i + 0.5) * step);
+          const [dx, dy] = point(rInner - 10, yearStart + slot(i + 0.5) * step);
           svg.appendChild(el("circle", { cx: dx, cy: dy, r: 4, class: "ry-today" }));
         }
       }
@@ -415,7 +422,7 @@ async function blockToData(app, config) {
     }
 
     const max = Number(def.max) || Math.max(1, ...found.map((f) => f.number ?? 0));
-    const spec = def.colours ?? DEFAULT_COLORS.default;
+    const spec = def.colours ?? defaultRamp();
     const stops = gradientStops(spec, type === "number" ? max : 1);
     const colors = {};
     for (const [name, colour] of Object.entries(def.statuses ?? {})) colors[`status:${name.toLowerCase()}`] = [colourOf(colour)];
@@ -446,7 +453,10 @@ async function blockToData(app, config) {
       showUnrecorded: def.showUnrecorded === true,
     };
   });
-  return { year, rings, showToday: config.showToday, showSummary: config.showSummary, zoomPadding: config.zoomPadding, zoomGap: config.zoomGap };
+  return {
+    year, rings, showToday: config.showToday, showSummary: config.showSummary, zoomPadding: config.zoomPadding, zoomGap: config.zoomGap,
+    startPosition: config.startPosition, ringThickness: config.ringThickness,
+  };
 }
 
 class RadialYearSettingTab extends PluginSettingTab {
