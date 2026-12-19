@@ -140,6 +140,158 @@ const pickColour = (entry, colors, scaleEnd) => {
 // The zoomed month of each container, so redrawing a calendar in place doesn't reset it.
 const zoomMemory = new WeakMap();
 
+/** Adds the tooltip text or data attributes and the click-to-open attributes to a day's slice. */
+function tagSlice(path, iso, ring, entry, styledTip, clickOpen) {
+  const text = entry && entry.content !== undefined ? entry.content : null;
+  if (styledTip) {
+    path.setAttribute("data-date", iso);
+    path.setAttribute("data-ring", ring.name ?? "");
+    path.setAttribute("data-text", text ?? "");
+  } else {
+    const title = el("title");
+    title.textContent = ring.name ? `${iso} · ${ring.name}${text !== null ? `: ${text}` : ""}` : text !== null ? `${iso}: ${text}` : iso;
+    path.appendChild(title);
+  }
+  if (clickOpen && entry && entry.path) {
+    path.setAttribute("data-path", entry.path);
+    path.classList.add("ry-openable");
+  }
+}
+
+/** Adds the delegated styled-tooltip and click-to-open listeners to a chart's svg, once it is in the wrapper. */
+function attachSvgListeners(wrapper, svg, styledTip, clickOpen) {
+  if (styledTip) {
+    const tip = document.createElement("div");
+    tip.className = "ry-tooltip";
+    tip.style.display = "none";
+    wrapper.appendChild(tip);
+    const showTip = (event) => {
+      const slice = event.target.closest && event.target.closest("path");
+      if (!slice || !slice.hasAttribute("data-date")) { tip.style.display = "none"; return; }
+      const ring = slice.getAttribute("data-ring");
+      const text = slice.getAttribute("data-text");
+      tip.textContent = "";
+      tip.appendChild(document.createTextNode(slice.getAttribute("data-date")));
+      if (ring || text) {
+        tip.appendChild(document.createElement("br"));
+        tip.appendChild(document.createTextNode(ring ? `${ring}${text ? `: ${text}` : ""}` : text));
+      }
+      tip.style.display = "block";
+      const margin = 8;
+      const w = tip.offsetWidth;
+      const h = tip.offsetHeight;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      let x = event.clientX + 12;
+      let y = event.clientY + 12;
+      if (x + w + margin > vw) x = event.clientX - w - 12;
+      if (y + h + margin > vh) y = event.clientY - h - 12;
+      tip.style.left = `${Math.max(margin, x)}px`;
+      tip.style.top = `${Math.max(margin, y)}px`;
+    };
+    svg.addEventListener("pointerover", showTip);
+    svg.addEventListener("pointermove", showTip);
+    svg.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+  }
+  if (clickOpen) {
+    svg.addEventListener("click", (event) => {
+      const slice = event.target.closest && event.target.closest("path");
+      const path = slice && slice.getAttribute("data-path");
+      if (!path || !appRef) return;
+      const file = appRef.vault.getAbstractFileByPath(path);
+      if (file) appRef.workspace.getLeaf(false).openFile(file);
+    });
+  }
+}
+
+// Months layout: 140 units of band for twelve rings (about 10 units each at 100 percent), and never less than this inner radius.
+const MONTHS_BAND = 140;
+const MONTHS_MIN_INNER = 50;
+const MONTHS_RING_GAP = 1.5;
+// Empty slots at the end of every ring, just before the start angle, that hold the ring's month label.
+const MONTHS_LABEL_SLOTS = 2;
+
+/**
+ * Draws the months layout into the wrapper: one ring per month, January outside, each month's days spread round the
+ * full circle from the start angle so day 1 of every month sits on the same radial line. Only the first ring of
+ * the block is drawn. Streaks, weekend shading, goal arcs and zoom are not part of this layout.
+ */
+function drawMonthsLayout(wrapper, data, ring, ringCount, year, yearStart, thicknessPct) {
+  const rInner = Math.max(MONTHS_MIN_INNER, R_OUTER - (MONTHS_BAND * thicknessPct) / 100);
+  const thickness = (R_OUTER - rInner - MONTHS_RING_GAP * 11) / 12;
+  const styledTip = opt(data, "styledTooltip") === true;
+  const clickOpen = opt(data, "clickToOpenNote") === true;
+  const svg = el("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img", "aria-label": `${year} radial calendar` });
+  const today = new Date().toLocaleDateString("en-CA");
+  const tally = { yes: 0, no: 0, active: 0, recorded: 0, unrecorded: 0 };
+  let todayDot = null;
+
+  for (let m = 0; m < 12; m++) {
+    const days = new Date(Date.UTC(year, m + 1, 0)).getUTCDate();
+    const step = (Math.PI * 2) / (days + MONTHS_LABEL_SLOTS);
+    const rOuter = R_OUTER - m * (thickness + MONTHS_RING_GAP);
+    const rIn = rOuter - thickness;
+    for (let d = 1; d <= days; d++) {
+      const iso = new Date(Date.UTC(year, m, d)).toISOString().slice(0, 10);
+      const entry = ring.byDate.get(iso);
+      const a0 = yearStart + (d - 1) * step + GAP;
+      const a1 = yearStart + d * step - GAP;
+      const path = el("path", { d: slicePath(a0, a1, rOuter, rIn), class: entry && !entry.blank ? "ry-slice" : "ry-empty" });
+      if (entry) {
+        tally.recorded++;
+        if (entry.kind === "no") tally.no++;
+        else {
+          tally.active++;
+          if (entry.kind === undefined || entry.kind === "yes") tally.yes++;
+        }
+      } else if (iso <= today) tally.unrecorded++;
+      if (entry && !entry.blank) path.setAttribute("fill", pickColour(entry, ring.colors, ring.scaleEnd));
+      tagSlice(path, iso, ring, entry, styledTip, clickOpen);
+      svg.appendChild(path);
+      // Today's dot sits at the middle of the slice (the only place that cannot touch the next ring), small enough to stay inside it.
+      if (iso === today && opt(data, "showToday") !== false) {
+        const [dx, dy] = point((rOuter + rIn) / 2, yearStart + (d - 0.5) * step);
+        todayDot = el("circle", { cx: dx, cy: dy, r: Math.min(3, thickness / 3), class: "ry-today ry-today-ring" });
+      }
+    }
+    // The label goes in the empty wedge before the start angle, so it never overlaps a slice, and is turned to run along the arc.
+    const mid = yearStart - (MONTHS_LABEL_SLOTS / 2) * step;
+    const [lx, ly] = point((rOuter + rIn) / 2, mid);
+    let deg = (((mid * 180) / Math.PI + 90) % 360 + 360) % 360;
+    if (deg > 90 && deg < 270) deg += 180;
+    const label = el("text", { x: lx, y: ly, class: "ry-ringlabel", transform: `rotate(${deg} ${lx} ${ly})` });
+    label.textContent = MONTHS[m];
+    svg.appendChild(label);
+  }
+  if (todayDot) svg.appendChild(todayDot);
+
+  // The centre is a circle of radius rInner (50 to 65 units). The year shrinks with it, and the summary line is
+  // shrunk (to 9 units) and then dropped if its estimated corners would poke outside the circle, so it never overlaps a ring.
+  const fit = rInner - 3;
+  const yearSize = fit >= 60 ? 26 : 20;
+  const heading = el("text", { x: CENTRE, y: CENTRE - 2, class: "ry-year", style: `font-size:${yearSize}px` });
+  heading.textContent = String(year);
+  svg.appendChild(heading);
+  if (opt(data, "showSummary") !== false) {
+    let text;
+    if (ring.count) text = `${tally[ring.count]} ${ring.label ?? DEFAULT_LABELS[ring.count]}`;
+    else text = ringCount > 1 && ring.name ? `${ring.name}: ${tally.active} days` : `${tally.active} days logged`;
+    if (ring.showUnrecorded) text += ` · ${tally.unrecorded} unrecorded`;
+    for (let size = 12; size >= 9; size--) {
+      const halfWidth = (text.length * size * 0.55) / 2;
+      const bottom = 4 + size; // text baseline below the centre, a close bound for the glyph bottoms
+      if (Math.hypot(halfWidth, bottom) <= fit) {
+        const sub = el("text", { x: CENTRE, y: CENTRE + 4 + size, class: "ry-sub", style: `font-size:${size}px` });
+        sub.textContent = text;
+        svg.appendChild(sub);
+        break;
+      }
+    }
+  }
+  wrapper.appendChild(svg);
+  attachSvgListeners(wrapper, svg, styledTip, clickOpen);
+}
+
 /**
  * renderRadialYear(container, data)
  * data: { year, entries: [{ date: "YYYY-MM-DD", color?, intensity?, value?, content? }],
@@ -187,6 +339,11 @@ function renderRadialYear(container, data) {
   wrapper.className = "radial-year";
   wrapper.tabIndex = -1;
   container.appendChild(wrapper);
+
+  if (opt(data, "layout") === "months") {
+    drawMonthsLayout(wrapper, data, rings[0], rings.length, year, yearStart, thicknessPct);
+    return;
+  }
 
   let zoomed = zoomMemory.get(container) ?? null; // month index (0-11) while zoomed, otherwise null
 
@@ -263,20 +420,7 @@ function renderRadialYear(container, data) {
         if (streaks && streaks[r].best > 0 && first + i >= streaks[r].bestStart && first + i < streaks[r].bestStart + streaks[r].best) {
           path.classList.add("ry-streak");
         }
-        const text = entry && entry.content !== undefined ? entry.content : null;
-        if (styledTip) {
-          path.setAttribute("data-date", iso);
-          path.setAttribute("data-ring", ring.name ?? "");
-          path.setAttribute("data-text", text ?? "");
-        } else {
-          const title = el("title");
-          title.textContent = ring.name ? `${iso} · ${ring.name}${text !== null ? `: ${text}` : ""}` : text !== null ? `${iso}: ${text}` : iso;
-          path.appendChild(title);
-        }
-        if (clickOpen && entry && entry.path) {
-          path.setAttribute("data-path", entry.path);
-          path.classList.add("ry-openable");
-        }
+        tagSlice(path, iso, ring, entry, styledTip, clickOpen);
         svg.appendChild(path);
       });
 
@@ -366,49 +510,7 @@ function renderRadialYear(container, data) {
     }
 
     wrapper.appendChild(svg);
-
-    if (styledTip) {
-      const tip = document.createElement("div");
-      tip.className = "ry-tooltip";
-      tip.style.display = "none";
-      wrapper.appendChild(tip);
-      const showTip = (event) => {
-        const slice = event.target.closest && event.target.closest("path");
-        if (!slice || !slice.hasAttribute("data-date")) { tip.style.display = "none"; return; }
-        const ring = slice.getAttribute("data-ring");
-        const text = slice.getAttribute("data-text");
-        tip.textContent = "";
-        tip.appendChild(document.createTextNode(slice.getAttribute("data-date")));
-        if (ring || text) {
-          tip.appendChild(document.createElement("br"));
-          tip.appendChild(document.createTextNode(ring ? `${ring}${text ? `: ${text}` : ""}` : text));
-        }
-        tip.style.display = "block";
-        const margin = 8;
-        const w = tip.offsetWidth;
-        const h = tip.offsetHeight;
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        let x = event.clientX + 12;
-        let y = event.clientY + 12;
-        if (x + w + margin > vw) x = event.clientX - w - 12;
-        if (y + h + margin > vh) y = event.clientY - h - 12;
-        tip.style.left = `${Math.max(margin, x)}px`;
-        tip.style.top = `${Math.max(margin, y)}px`;
-      };
-      svg.addEventListener("pointerover", showTip);
-      svg.addEventListener("pointermove", showTip);
-      svg.addEventListener("pointerleave", () => { tip.style.display = "none"; });
-    }
-    if (clickOpen) {
-      svg.addEventListener("click", (event) => {
-        const slice = event.target.closest && event.target.closest("path");
-        const path = slice && slice.getAttribute("data-path");
-        if (!path || !appRef) return;
-        const file = appRef.vault.getAbstractFileByPath(path);
-        if (file) appRef.workspace.getLeaf(false).openFile(file);
-      });
-    }
+    attachSvgListeners(wrapper, svg, styledTip, clickOpen);
   }
 
   draw();
@@ -593,7 +695,7 @@ async function blockToData(app, config) {
   });
   return {
     year, rings, showToday: config.showToday, showSummary: config.showSummary, zoomPadding: config.zoomPadding, zoomGap: config.zoomGap,
-    startPosition: config.startPosition, ringThickness: config.ringThickness,
+    startPosition: config.startPosition, ringThickness: config.ringThickness, layout: config.layout,
   };
 }
 

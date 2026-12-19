@@ -34,3 +34,5 @@
 .radial-year .ry-streak { stroke: var(--text-accent); stroke-width: 1.5; }
 .radial-year .ry-weekend { fill: var(--background-modifier-hover); }
 .radial-year .ry-goal-miss { fill: none; stroke: var(--text-error); stroke-width: 2; }
+.radial-year .ry-ringlabel { fill: var(--text-muted); font-size: 7.5px; text-anchor: middle; dominant-baseline: middle; font-family: var(--font-interface); pointer-events: none; }
+.radial-year .ry-today-ring { stroke: var(--background-primary); stroke-width: 1; pointer-events: none; }
