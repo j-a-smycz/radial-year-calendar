@@ -87,6 +87,47 @@ const DEFAULT_LABELS = { yes: "yes days", no: "no days", recorded: "days logged"
 
 const dayOfYear = (year, month, day) => Math.round((Date.UTC(year, month, day) - Date.UTC(year, 0, 1)) / 86400000);
 
+// Overlay helpers (streaks, weekend shading, goal arcs). Day indexes count from 0 on 1 January.
+const isoOfDay = (year, index) => new Date(Date.UTC(year, 0, 1 + index)).toISOString().slice(0, 10);
+const isActiveEntry = (entry) => Boolean(entry) && entry.kind !== "no" && !entry.blank;
+
+/** Streaks over the whole year for one ring: the longest run of active days, and the run ending today (or yesterday if today is unrecorded). */
+const streakInfo = (byDate, year, daysInYear, today) => {
+  let best = 0;
+  let bestStart = 0;
+  let run = 0;
+  for (let d = 0; d < daysInYear; d++) {
+    run = isActiveEntry(byDate.get(isoOfDay(year, d))) ? run + 1 : 0;
+    if (run > best) {
+      best = run;
+      bestStart = d - run + 1;
+    }
+  }
+  let current = 0;
+  if (today.slice(0, 4) === String(year)) {
+    let d = dayOfYear(year, Number(today.slice(5, 7)) - 1, Number(today.slice(8, 10)));
+    if (!byDate.has(isoOfDay(year, d))) d--;
+    while (d >= 0 && isActiveEntry(byDate.get(isoOfDay(year, d)))) {
+      current++;
+      d--;
+    }
+  }
+  return { best, bestStart, current };
+};
+
+/** An arc (stroke only) round the circle at one radius. */
+const arcPath = (a0, a1, radius) => {
+  const [x0, y0] = point(radius, a0);
+  const [x1, y1] = point(radius, a1);
+  return `M${x0} ${y0}A${radius} ${radius} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1}`;
+};
+
+/** Days per week a ring aims for: its own `goal` if it has one, otherwise the plugin setting. */
+const goalTarget = (ring, data) => {
+  const own = ring.goal === undefined || ring.goal === null || ring.goal === "" ? NaN : Number(ring.goal);
+  return Number.isFinite(own) ? own : Number(opt(data, "goalDaysPerWeek"));
+};
+
 const pickColour = (entry, colors, scaleEnd) => {
   const ramp = colors[entry.color ?? "default"] ?? colors.default ?? defaultRamp();
   if (ramp.length === 1 || entry.intensity === undefined || entry.intensity === null) return ramp[ramp.length === 1 ? 0 : ramp.length - 1];
@@ -134,6 +175,7 @@ function renderRadialYear(container, data) {
       count: ring.count,
       label: ring.label,
       showUnrecorded: ring.showUnrecorded,
+      goal: ring.goal,
     };
   });
   // The rings share the band between rInner and R_OUTER, with a small gap between them.
@@ -187,6 +229,9 @@ function renderRadialYear(container, data) {
     // Per ring: days by kind of entry (active is every recorded day except "no" and 0), and past days with nothing recorded.
     const tally = rings.map(() => ({ yes: 0, no: 0, active: 0, recorded: 0, unrecorded: 0 }));
     const today = new Date().toLocaleDateString("en-CA");
+    const streaks = opt(data, "highlightStreaks") ? rings.map((ring) => streakInfo(ring.byDate, year, daysInYear, today)) : null;
+    const shadeWeekends = Boolean(opt(data, "shadeWeekends"));
+    const goalOn = Boolean(opt(data, "goalEnabled"));
     for (let i = 0; i < count; i++) {
       const date = new Date(Date.UTC(year, 0, 1 + first + i));
       const iso = date.toISOString().slice(0, 10);
@@ -215,6 +260,9 @@ function renderRadialYear(container, data) {
         if (entry && !entry.blank) {
           path.setAttribute("fill", pickColour(entry, ring.colors, ring.scaleEnd));
         }
+        if (streaks && streaks[r].best > 0 && first + i >= streaks[r].bestStart && first + i < streaks[r].bestStart + streaks[r].best) {
+          path.classList.add("ry-streak");
+        }
         const text = entry && entry.content !== undefined ? entry.content : null;
         if (styledTip) {
           path.setAttribute("data-date", iso);
@@ -231,6 +279,25 @@ function renderRadialYear(container, data) {
         }
         svg.appendChild(path);
       });
+
+      // Weekend strip: 3 units wide at rInner-5..rInner-2, inside the ring band and outside the today dot (which reaches rInner-6).
+      if (shadeWeekends && (date.getUTCDay() === 0 || date.getUTCDay() === 6)) {
+        svg.appendChild(el("path", { d: slicePath(a0, a1, rInner - 2, rInner - 5), class: outside ? "ry-weekend ry-pad" : "ry-weekend" }));
+      }
+      // Goal arcs, drawn on each Sunday for a week that is fully visible, inside the year and over (Sunday before today).
+      if (goalOn && date.getUTCDay() === 0 && i >= 6 && iso < today) {
+        const weekStart = first + i - 6;
+        const arcStart = yearStart + slot(i - 6) * step + GAP;
+        rings.forEach((ring, r) => {
+          const target = goalTarget(ring, data);
+          let active = 0;
+          for (let k = 0; k < 7; k++) if (isActiveEntry(ring.byDate.get(isoOfDay(year, weekStart + k)))) active++;
+          if (active >= target) return;
+          // Ring 0 sits at R_OUTER+1 (not +2) so it stays clear of the month ticks, which start at R_OUTER+2; other rings use the gap above them.
+          const radius = R_OUTER - r * (thickness + RING_GAP) + (r === 0 ? 1 : 2);
+          svg.appendChild(el("path", { d: arcPath(arcStart, a1, radius), class: outside ? "ry-goal-miss ry-pad" : "ry-goal-miss" }));
+        });
+      }
 
       if (zoomed !== null) {
         const [nx, ny] = point(R_LABEL, yearStart + slot(i + 0.5) * step);
@@ -284,6 +351,17 @@ function renderRadialYear(container, data) {
         }
         if (ring.showUnrecorded) sub.textContent += ` · ${t.unrecorded} unrecorded`;
         svg.appendChild(sub);
+      });
+    }
+
+    if (streaks) {
+      // Streak lines go below the summary lines (if shown), one per ring.
+      const startRow = opt(data, "showSummary") !== false ? rings.length : 0;
+      rings.forEach((ring, r) => {
+        const line = el("text", { x: CENTRE, y: CENTRE + 20 + (startRow + r) * 16, class: "ry-sub" });
+        const text = `streak ${streaks[r].current}, best ${streaks[r].best}`;
+        line.textContent = rings.length > 1 && ring.name ? `${ring.name}: ${text}` : text;
+        svg.appendChild(line);
       });
     }
 
@@ -510,7 +588,7 @@ async function blockToData(app, config) {
     }
     return {
       name: def.name, type, entries, colors, intensityScaleEnd: max, count, label: def.label,
-      showUnrecorded: def.showUnrecorded === true,
+      showUnrecorded: def.showUnrecorded === true, goal: def.goal,
     };
   });
   return {
@@ -658,6 +736,7 @@ class RadialYearSettingTab extends PluginSettingTab {
 module.exports = class RadialYearCalendar extends Plugin {
   async onload() {
     this.settings = { ...DEFAULT_SETTINGS, ...(await this.loadData()) };
+    if (this.settings.ringThickness === 80) this.settings.ringThickness = 100; // 80 was the old inert default
     settings = this.settings;
     appRef = this.app;
     this.addSettingTab(new RadialYearSettingTab(this.app, this));
