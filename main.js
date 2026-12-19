@@ -179,6 +179,8 @@ function renderRadialYear(container, data) {
     const slot = (i) => i + gapSlots / 2;
 
     wrapper.replaceChildren();
+    const styledTip = opt(data, "styledTooltip") === true;
+    const clickOpen = opt(data, "clickToOpenNote") === true;
     const label = zoomed === null ? `${year} radial calendar` : `${MONTHS[zoomed]} ${year} radial calendar`;
     const svg = el("svg", { viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img", "aria-label": label });
 
@@ -213,10 +215,20 @@ function renderRadialYear(container, data) {
         if (entry && !entry.blank) {
           path.setAttribute("fill", pickColour(entry, ring.colors, ring.scaleEnd));
         }
-        const title = el("title");
         const text = entry && entry.content !== undefined ? entry.content : null;
-        title.textContent = ring.name ? `${iso} · ${ring.name}${text !== null ? `: ${text}` : ""}` : text !== null ? `${iso}: ${text}` : iso;
-        path.appendChild(title);
+        if (styledTip) {
+          path.setAttribute("data-date", iso);
+          path.setAttribute("data-ring", ring.name ?? "");
+          path.setAttribute("data-text", text ?? "");
+        } else {
+          const title = el("title");
+          title.textContent = ring.name ? `${iso} · ${ring.name}${text !== null ? `: ${text}` : ""}` : text !== null ? `${iso}: ${text}` : iso;
+          path.appendChild(title);
+        }
+        if (clickOpen && entry && entry.path) {
+          path.setAttribute("data-path", entry.path);
+          path.classList.add("ry-openable");
+        }
         svg.appendChild(path);
       });
 
@@ -276,6 +288,49 @@ function renderRadialYear(container, data) {
     }
 
     wrapper.appendChild(svg);
+
+    if (styledTip) {
+      const tip = document.createElement("div");
+      tip.className = "ry-tooltip";
+      tip.style.display = "none";
+      wrapper.appendChild(tip);
+      const showTip = (event) => {
+        const slice = event.target.closest && event.target.closest("path");
+        if (!slice || !slice.hasAttribute("data-date")) { tip.style.display = "none"; return; }
+        const ring = slice.getAttribute("data-ring");
+        const text = slice.getAttribute("data-text");
+        tip.textContent = "";
+        tip.appendChild(document.createTextNode(slice.getAttribute("data-date")));
+        if (ring || text) {
+          tip.appendChild(document.createElement("br"));
+          tip.appendChild(document.createTextNode(ring ? `${ring}${text ? `: ${text}` : ""}` : text));
+        }
+        tip.style.display = "block";
+        const margin = 8;
+        const w = tip.offsetWidth;
+        const h = tip.offsetHeight;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        let x = event.clientX + 12;
+        let y = event.clientY + 12;
+        if (x + w + margin > vw) x = event.clientX - w - 12;
+        if (y + h + margin > vh) y = event.clientY - h - 12;
+        tip.style.left = `${Math.max(margin, x)}px`;
+        tip.style.top = `${Math.max(margin, y)}px`;
+      };
+      svg.addEventListener("pointerover", showTip);
+      svg.addEventListener("pointermove", showTip);
+      svg.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+    }
+    if (clickOpen) {
+      svg.addEventListener("click", (event) => {
+        const slice = event.target.closest && event.target.closest("path");
+        const path = slice && slice.getAttribute("data-path");
+        if (!path || !appRef) return;
+        const file = appRef.vault.getAbstractFileByPath(path);
+        if (file) appRef.workspace.getLeaf(false).openFile(file);
+      });
+    }
   }
 
   draw();
@@ -392,7 +447,7 @@ async function blockToData(app, config) {
     candidates.map(async ({ file, date, frontmatter }) => {
       const fields = { ...(await inlineFields(app, file)) };
       for (const [name, value] of Object.entries(frontmatter)) fields[name.toLowerCase()] = value;
-      return { date, fields };
+      return { date, fields, path: file.path };
     })
   );
 
@@ -408,17 +463,17 @@ async function blockToData(app, config) {
 
     // What each day holds: a status, a yes, a recorded no, or (for numbers) a value. Blank or unreadable stays unrecorded.
     const found = [];
-    for (const { date, fields } of notes) {
+    for (const { date, fields, path } of notes) {
       const value = fields[key];
       if (value === undefined || value === null || value === "") continue;
       const content = String(value).trim();
       const word = content.toLowerCase();
-      if (statuses.has(word)) found.push({ date, kind: "status", word, content });
+      if (statuses.has(word)) found.push({ path, date, kind: "status", word, content });
       else if (type === "number") {
         const number = Number(words[word] ?? value);
-        if (Number.isFinite(number)) found.push({ date, kind: number === 0 ? "no" : "yes", number, content });
-      } else if (yes.has(word)) found.push({ date, kind: "yes", content });
-      else if (no.has(word)) found.push({ date, kind: "no", content });
+        if (Number.isFinite(number)) found.push({ path, date, kind: number === 0 ? "no" : "yes", number, content });
+      } else if (yes.has(word)) found.push({ path, date, kind: "yes", content });
+      else if (no.has(word)) found.push({ path, date, kind: "no", content });
     }
 
     const max = Number(def.max) || Math.max(1, ...found.map((f) => f.number ?? 0));
@@ -439,6 +494,11 @@ async function blockToData(app, config) {
     else colors.default = [].concat(spec).map(colourOf);
 
     const entries = found.map((f) => {
+      const entry = entryOf(f);
+      entry.path = f.path;
+      return entry;
+    });
+    function entryOf(f) {
       if (f.kind === "status") return { date: f.date, color: `status:${f.word}`, content: f.content, kind: "status" };
       if (type === "number") {
         if (!stops) return { date: f.date, value: f.number, content: f.content, kind: f.kind };
@@ -447,7 +507,7 @@ async function blockToData(app, config) {
         return { date: f.date, color: `value:${clamped}`, value: f.number, content: f.content, kind: f.kind };
       }
       return f.kind === "yes" ? { date: f.date, value: true, content: f.content, kind: "yes" } : { date: f.date, color: "no", blank: blankNo, content: f.content, kind: "no" };
-    });
+    }
     return {
       name: def.name, type, entries, colors, intensityScaleEnd: max, count, label: def.label,
       showUnrecorded: def.showUnrecorded === true,
