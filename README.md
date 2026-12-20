@@ -18,7 +18,7 @@ Radial Year Calendar turns the fields in your daily notes into a circular year h
 
 ## How it looks
 
-The chart at the top has three rings: exercise on the outside, then reading, then drinking on the inside. The rest of this page shows how to draw charts like it. All the pictures here use made-up data.
+The chart at the top has three rings: exercise on the outside, then reading, then drinking on the inside. All the pictures here use made-up data.
 
 <p align="center">
 <img alt="Clicking August on the year chart zooms into that month, hovering a day shows its value, and Escape returns to the full year" src="docs/images/zoom-demo.gif" width="460">
@@ -26,12 +26,13 @@ The chart at the top has three rings: exercise on the outside, then reading, the
 
 Click a month label to zoom in, hover a day for its value, and press Escape to return to the full year.
 
-| | |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/yes-ring-dark.svg"><img alt="A single ring for a habit you build, exercise, with red arcs on weeks that missed the goal" src="docs/images/yes-ring-light.svg" width="340"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/no-ring-dark.svg"><img alt="A single ring for a habit you avoid, drinking, with red arcs on weeks with more than two drinking days" src="docs/images/no-ring-light.svg" width="340"></picture> |
-| **A habit you build.** Exercise on one ring, with a goal of 3 days a week. The red arcs mark finished weeks that missed it. | **A habit you avoid.** Drinking on one ring with `aim: no`, from green (none) to red (a lot), and at most 2 drinking days a week. The red arcs mark weeks over that. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/zoom-august-dark.png"><img alt="August zoomed in on three rings, with the days either side dimmed, weekends marked and a tooltip open" src="docs/images/zoom-august-light.png" width="340"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/zoom-month-dark.svg"><img alt="August zoomed in, with weekends marked" src="docs/images/zoom-month-light.svg" width="340"></picture> |
-| **Zoomed into a month, with padding.** Click a month label. Days from the neighbouring months are dimmed (`zoomPadding: 7`) and weekends are marked. | **Zoomed into a month.** The same view with no padding, for a habit you avoid. |
+<p align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/zoom-august-dark.png"><img alt="August zoomed in on three rings, with the days either side dimmed, weekends marked and a tooltip open" src="docs/images/zoom-august-light.png" width="460"></picture>
+</p>
+
+Zoomed into a month with padding: days from the neighbouring months are dimmed (`zoomPadding: 7`) and weekends are marked.
+
+A ring can track a habit you build or one you avoid. A habit you build, such as exercise, can have a goal of so many days a week. A habit you avoid, such as drinking, uses `aim: no` and a limit of so many slip days a week. When goal arcs are on, a red arc marks each finished week that missed the goal or went over the limit. See [Tracking things you do and things you avoid](#tracking-things-you-do-and-things-you-avoid).
 
 Also:
 
