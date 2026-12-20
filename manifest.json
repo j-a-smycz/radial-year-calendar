@@ -1,9 +1,9 @@
 {
   "id": "radial-year-calendar",
   "name": "Radial Year Calendar",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "minAppVersion": "1.1.0",
-  "description": "A circular year view of your habits: one slice per day.",
+  "description": "A circular heatmap of your year: one slice per day, one ring per habit. Track habits you build or avoid, with streaks and weekly goals, from daily-note fields. No Dataview needed.",
   "author": "Jacob Smycz",
   "isDesktopOnly": false,
   "authorUrl": "https://github.com/j-a-smycz"

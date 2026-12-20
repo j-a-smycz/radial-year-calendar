@@ -1,38 +1,46 @@
 # Radial Year Calendar
 
-An Obsidian plugin that draws a year as a circle, with one slice per day, so runs of consistency (and gaps) are easy to see at a glance. It is a circular alternative to a GitHub-style heatmap grid.
+See your whole year as one circle: one slice per day, one ring per habit.
 
-It takes the same data shape as [Heatmap Calendar](https://github.com/Richardsl/heatmap-calendar-obsidian), so an existing tracker can be switched over by changing one function name.
+<p align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png"><img alt="A year drawn as three concentric rings, from the outside in: exercise, reading and drinking, one slice per day" src="docs/images/hero-light.png" width="460"></picture>
+</p>
 
-**Status:** early prototype (v0.1.1). Not yet in the Obsidian community plugin list.
+Radial Year Calendar turns the fields in your daily notes into a circular year heatmap, so runs of consistency and gaps are easy to see at a glance.
+
+- Several habits in one chart, each as a concentric ring.
+- Habits you build and habits you avoid, with streaks and weekly goals or limits.
+- Reads frontmatter or inline fields from your daily notes. No Dataview needed and no new note format.
+- Click a month to zoom, hover for the value, click a day to open its note. Follows your theme in light and dark.
+- Coming from [Heatmap Calendar](https://github.com/Richardsl/heatmap-calendar-obsidian)? It takes the same data shape, so change `renderHeatmapCalendar` to `renderRadialYear` (see [Switching from Heatmap Calendar](#switching-from-heatmap-calendar)).
+
+[Quick start](#quick-start) · [Install](#installation) · [Reference](#reference) · [Troubleshooting](#troubleshooting)
 
 ## How it looks
 
+The chart at the top has three rings: exercise on the outside, then reading, then drinking on the inside. The rest of this page shows how to draw charts like it. All the pictures here use made-up data.
+
 <p align="center">
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/two-rings-dark.svg"><img alt="A year as two concentric rings: drinking on the outside, exercise on the inside" src="docs/images/two-rings-light.svg" width="460"></picture>
+<img alt="Clicking August on the year chart zooms into that month, hovering a day shows its value, and Escape returns to the full year" src="docs/images/zoom-demo.gif" width="460">
 </p>
 
-The chart above has two rings, drinking on the outside and exercise inside. The rest of this page shows how to draw it. All the pictures here use made-up data.
+Click a month label to zoom in, hover a day for its value, and press Escape to return to the full year.
 
 | | |
 | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/yes-ring-dark.svg"><img alt="A single ring for a habit you build, exercise, with red arcs on weeks that missed the goal" src="docs/images/yes-ring-light.svg" width="340"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/no-ring-dark.svg"><img alt="A single ring for a habit you avoid, drinking, with red arcs on weeks with more than two drinking days" src="docs/images/no-ring-light.svg" width="340"></picture> |
 | **A habit you build.** Exercise on one ring, with a goal of 3 days a week. The red arcs mark finished weeks that missed it. | **A habit you avoid.** Drinking on one ring with `aim: no`, from green (none) to red (a lot), and at most 2 drinking days a week. The red arcs mark weeks over that. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/zoom-padded-dark.svg"><img alt="June zoomed in, with the days either side dimmed and weekends marked" src="docs/images/zoom-padded-light.svg" width="340"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/zoom-month-dark.svg"><img alt="August zoomed in, with weekends marked" src="docs/images/zoom-month-light.svg" width="340"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/zoom-august-dark.png"><img alt="August zoomed in on three rings, with the days either side dimmed, weekends marked and a tooltip open" src="docs/images/zoom-august-light.png" width="340"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/zoom-month-dark.svg"><img alt="August zoomed in, with weekends marked" src="docs/images/zoom-month-light.svg" width="340"></picture> |
 | **Zoomed into a month, with padding.** Click a month label. Days from the neighbouring months are dimmed (`zoomPadding: 7`) and weekends are marked. | **Zoomed into a month.** The same view with no padding, for a habit you avoid. |
 
-What you get:
+Also:
 
 - January starts at the top (or the right, bottom or left, with the start position setting); days run clockwise.
-- Each month has a tick mark and a label.
+- Each month has a tick mark and a label, and a dot marks today (current year only).
 - Days with no entry are drawn as faint grey slices.
-- A dot marks today (current year only).
 - The centre shows the year and a count for each ring, such as the number of days logged.
-- Hovering a slice shows its date and value, in the browser's tooltip or an instant styled one (a setting). Clicking a slice can open that day's note in a new tab.
-- Click a month label to zoom into that month, optionally with some of the neighbouring days dimmed either side.
-- Several habits can be drawn at once as concentric rings, each read as yes/blank, numbers or ready-made colours. A ring can track something you do (reading) or something you avoid (drinking).
+- A ring can read yes/blank, numbers or ready-made colours.
 - Optional extras: highlight streaks, shade weekends, mark weeks that miss a goal, and draw one ring per month instead.
-- Colours follow Obsidian's theme variables, so it works in light and dark mode.
 
 ## Quick start
 
@@ -62,7 +70,7 @@ From there you can add more rings, numbers, colours and centre counts: see [The 
 
 ## Installation
 
-The plugin is not in the Obsidian community plugin list yet, so for now install it by hand:
+To install it by hand:
 
 1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/j-a-smycz/radial-year-calendar/releases/latest).
 2. In your vault, create the folder `.obsidian/plugins/radial-year-calendar/` and copy the three files into it.
@@ -394,6 +402,10 @@ Planned after the first release:
 ## Development
 
 There is no build step: `main.js` is plain JavaScript. To test changes, copy the three plugin files into a vault's `.obsidian/plugins/radial-year-calendar/` folder and reload Obsidian (or toggle the plugin off and on).
+
+## Project status
+
+Version 0.1.x, in active development. See the [roadmap](#roadmap).
 
 ## Licence
 
