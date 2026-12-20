@@ -4,7 +4,7 @@ An Obsidian plugin that draws a year as a circle, with one slice per day, so run
 
 It takes the same data shape as [Heatmap Calendar](https://github.com/Richardsl/heatmap-calendar-obsidian), so an existing tracker can be switched over by changing one function name.
 
-**Status:** early prototype (v0.1.0). Not yet in the Obsidian community plugin list.
+**Status:** early prototype (v0.1.1). Not yet in the Obsidian community plugin list.
 
 ## How it looks
 

@@ -28,6 +28,8 @@
   font-size: var(--font-ui-smaller, 12px);
 }
 
+.ry-tooltip.ry-hidden { display: none; }
+
 .radial-year .ry-openable {
   cursor: pointer;
 }
