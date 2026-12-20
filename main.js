@@ -41,7 +41,7 @@ const R_LABEL = R_OUTER + 20;
 const GAP = 0.004; // radians trimmed from each side of a slice
 
 const el = (name, attrs = {}) => {
-  const node = document.createElementNS(SVG_NS, name);
+  const node = activeDocument.createElementNS(SVG_NS, name);
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
   return node;
 };
@@ -228,23 +228,23 @@ function attachSvgListeners(wrapper, svg, styledTip, clickOpen) {
     const doc = wrapper.ownerDocument;
     const tip = doc.createElement("div");
     tip.className = "ry-tooltip";
-    tip.style.display = "none";
+    tip.addClass("ry-hidden");
     doc.body.appendChild(tip);
     const container = wrapper.parentElement;
     tooltipOf.set(container, [...(tooltipOf.get(container) ?? []), tip]);
     const showTip = (event) => {
       if (!wrapper.isConnected) { tip.remove(); return; }
       const slice = event.target.closest && event.target.closest("path");
-      if (!slice || !slice.hasAttribute("data-date")) { tip.style.display = "none"; return; }
+      if (!slice || !slice.hasAttribute("data-date")) { tip.addClass("ry-hidden"); return; }
       const ring = slice.getAttribute("data-ring");
       const text = slice.getAttribute("data-text");
       tip.textContent = "";
-      tip.appendChild(document.createTextNode(slice.getAttribute("data-date")));
+      tip.appendChild(doc.createTextNode(slice.getAttribute("data-date")));
       if (ring || text) {
-        tip.appendChild(document.createElement("br"));
-        tip.appendChild(document.createTextNode(ring ? `${ring}${text ? `: ${text}` : ""}` : text));
+        tip.appendChild(doc.createElement("br"));
+        tip.appendChild(doc.createTextNode(ring ? `${ring}${text ? `: ${text}` : ""}` : text));
       }
-      tip.style.display = "block";
+      tip.removeClass("ry-hidden");
       const margin = 8;
       const w = tip.offsetWidth;
       const h = tip.offsetHeight;
@@ -254,12 +254,11 @@ function attachSvgListeners(wrapper, svg, styledTip, clickOpen) {
       let y = event.clientY + 12;
       if (x + w + margin > vw) x = event.clientX - w - 12;
       if (y + h + margin > vh) y = event.clientY - h - 12;
-      tip.style.left = `${Math.max(margin, x)}px`;
-      tip.style.top = `${Math.max(margin, y)}px`;
+      tip.setCssProps({ left: `${Math.max(margin, x)}px`, top: `${Math.max(margin, y)}px` });
     };
     svg.addEventListener("pointerover", showTip);
     svg.addEventListener("pointermove", showTip);
-    svg.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+    svg.addEventListener("pointerleave", () => tip.addClass("ry-hidden"));
   }
   if (clickOpen) {
     svg.addEventListener("click", (event) => {
@@ -421,7 +420,7 @@ function renderRadialYear(container, data) {
 
   clearTooltips(container);
   container.replaceChildren();
-  const wrapper = document.createElement("div");
+  const wrapper = container.ownerDocument.createElement("div");
   wrapper.className = "radial-year";
   wrapper.tabIndex = -1;
   container.appendChild(wrapper);
@@ -959,6 +958,7 @@ module.exports = class RadialYearCalendar extends Plugin {
     settings = this.settings;
     appRef = this.app;
     this.addSettingTab(new RadialYearSettingTab(this.app, this));
+    // Deliberate global: DataviewJS blocks call renderRadialYear directly (see the README).
     window.renderRadialYear = renderRadialYear;
     this.registerMarkdownCodeBlockProcessor("radial-year", async (source, el, ctx) => {
       const showError = (error) => {

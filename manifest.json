@@ -1,7 +1,7 @@
 {
   "id": "radial-year-calendar",
   "name": "Radial Year Calendar",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.1.0",
   "description": "A circular year view of your habits: one slice per day.",
   "author": "Jacob Smycz",
